@@ -53,6 +53,12 @@ pub enum Stmt {
         where_clause: Expr,
         line: usize,
     },
+    /// `browse NAME` -- opens a table (editable) or a list of records
+    /// (read-only) as a grid in the browser, and waits until the user is done.
+    Browse {
+        name: String,
+        line: usize,
+    },
     ExprStmt(Expr),
 }
 

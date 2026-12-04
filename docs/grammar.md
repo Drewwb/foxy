@@ -46,6 +46,7 @@ statement       ::= var_decl
                    | insert_stmt
                    | update_stmt
                    | delete_stmt
+                   | browse_stmt
                    | expr_stmt
 
 var_decl        ::= "var" IDENT "=" expr
@@ -72,6 +73,8 @@ insert_stmt     ::= "insert" "into" IDENT expr                                (*
 update_stmt     ::= "update" IDENT "set" IDENT "=" expr ("," IDENT "=" expr)* "where" expr
 delete_stmt     ::= "delete" "from" IDENT "where" expr
                     (* `into` and `set` are contextual: ordinary names everywhere else *)
+
+browse_stmt     ::= "browse" IDENT                  (* a table, or a variable holding a list of records *)
 
 expr_stmt       ::= expr
 
@@ -125,6 +128,8 @@ select_expr     ::= "select" IDENT ("," IDENT)* "from" IDENT ("where" expr)?
 **`describe` (Drew, Dec 2026):** `describe name` is an expression (grammar: `primary ::= ... | "describe" IDENT`) returning one record per column: `column`, `type`, `nulls`. Like `from`, a variable holding a list of records wins over a table. For a table, `type` is the declared SQLite type (`any` if none); for a list, it's the Foxy types seen, joined with `|` (`null` if every value is null). Because it returns rows, it prints as a grid in the REPL and can itself be queried.
 
 **`histogram` (Drew, Dec 2026):** a builtin, `histogram(rows, "column")`, returning a text bar chart as a string (so it works in scripts via `print`, and shows directly in the REPL). Numbers with more than 10 distinct values are grouped into 10 equal ranges (whole-number ranges like `10-19` for ints; empty ranges kept); otherwise each distinct value gets a bar, numbers in order and other values most common first, capped at 20 with a "(N more)" line. Nulls and missing fields count as `(null)`, last. The longest bar is 10 blocks.
+
+**`browse` (Drew, Dec 2026):** `browse name` is a statement (grammar: `browse_stmt ::= "browse" IDENT`) that opens the data in a grid in the browser and waits until the user clicks Done in the page or presses Enter in the terminal; the next line then sees any edits. Like `from`, a variable holding a list of records wins over a table: a table opens editable (each edit is its own transaction, rows targeted by rowid), a list opens read-only. The checker treats the name like `describe`'s. The server, its HTTP contract, and how typed text becomes a value are in docs/browse.md.
 
 ## Functions, `Result`, and `?`
 

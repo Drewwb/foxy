@@ -60,6 +60,7 @@ impl Parser {
             Token::Insert => self.parse_insert(),
             Token::Update => self.parse_update(),
             Token::Delete => self.parse_delete(),
+            Token::Browse => self.parse_browse(),
             Token::Ident(_) if self.peek_at(1) == &Token::Equals => self.parse_assign(),
             _ => Ok(Stmt::ExprStmt(self.parse_expr()?)),
         }
@@ -285,6 +286,14 @@ impl Parser {
             where_clause,
             line,
         })
+    }
+
+    /// `browse NAME`: a table, or a variable holding a list of records.
+    fn parse_browse(&mut self) -> ParseResult<Stmt> {
+        let line = self.line();
+        self.expect(Token::Browse)?;
+        let name = self.expect_ident()?;
+        Ok(Stmt::Browse { name, line })
     }
 
     /// `update` and `delete` must say which rows they touch, so a forgotten
@@ -1076,6 +1085,22 @@ mod tests {
                 line: 0
             })]
         );
+    }
+
+    #[test]
+    fn parses_browse_with_its_line() {
+        let (tokens, lines) = Lexer::new("var a = 1\nbrowse customers")
+            .tokenize_with_lines()
+            .unwrap();
+        let stmts = Parser::with_lines(tokens, lines).parse_program().unwrap();
+        assert_eq!(
+            stmts[1],
+            Stmt::Browse {
+                name: "customers".into(),
+                line: 2
+            }
+        );
+        assert!(parse_err("browse \"customers\"").contains("identifier"));
     }
 
     #[test]

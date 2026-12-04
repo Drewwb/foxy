@@ -3,7 +3,8 @@
 //! a typo fails before anything executes (Milestone 2 exit criterion).
 //!
 //! What is checked (see docs/grammar.md):
-//! - the table after `from`, `into`, `update`, and `delete from`;
+//! - the table after `from`, `into`, `update`, and `delete from`, and after
+//!   `describe` and `browse` unless the name is a variable;
 //! - selected columns, the field names of an `insert` record literal, and the
 //!   columns after `set`;
 //! - names used in `where` and `set` expressions, which must be a column of
@@ -135,6 +136,7 @@ impl Checker {
                     self.names_in(where_clause, table, &columns, "where", *line);
                 }
             }
+            Stmt::Browse { name, line } => self.table_unless_variable(name, *line),
         }
     }
 
@@ -142,7 +144,7 @@ impl Checker {
     fn expr(&mut self, expr: &Expr) {
         for_each_child(expr, &mut |child| self.expr(child));
         if let Expr::Describe { name, line } = expr {
-            self.describe(name, *line);
+            self.table_unless_variable(name, *line);
         }
         if let Expr::Select {
             columns,
@@ -165,8 +167,9 @@ impl Checker {
         }
     }
 
-    /// `describe name`: a name that isn't a variable must be a table.
-    fn describe(&mut self, name: &str, line: usize) {
+    /// `describe name` and `browse name`: a name that isn't a variable must
+    /// be a table.
+    fn table_unless_variable(&mut self, name: &str, line: usize) {
         if !self.declared.contains(name) {
             self.table(name, line);
         }
@@ -250,9 +253,11 @@ fn load_schema(path: &str) -> Option<Schema> {
         .ok()?;
     let mut schema = Schema::new();
     for table in tables {
+        // `table_xinfo`, unlike `table_info`, includes generated columns,
+        // which can be selected like any other.
         let mut info = conn
             .prepare(&format!(
-                "PRAGMA table_info(\"{}\")",
+                "PRAGMA table_xinfo(\"{}\")",
                 table.replace('"', "\"\"")
             ))
             .ok()?;
@@ -490,6 +495,38 @@ var e = describe people"#
         let errors = check(&src);
         assert_eq!(errors.len(), 1, "{errors:?}");
         assert!(errors[0].message.starts_with("unknown table 'custmers'"));
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn browse_of_an_unknown_table_is_reported() {
+        let (path, db) = temp_db("browse");
+        let src = format!(
+            r#"open "{db}"
+browse customers
+browse custmers
+var people = [{{ a: 1 }}]
+browse people"#
+        );
+        let errors = check(&src);
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert_eq!(errors[0].line, 3);
+        assert!(errors[0].message.starts_with("unknown table 'custmers'"));
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn generated_columns_are_known() {
+        let (path, db) = temp_db("generated");
+        Connection::open(&path)
+            .unwrap()
+            .execute_batch("CREATE TABLE sized (w INTEGER, area INTEGER AS (w * w));")
+            .unwrap();
+        let src = format!(
+            r#"open "{db}"
+var a = select area from sized"#
+        );
+        assert_eq!(check(&src), vec![]);
         let _ = std::fs::remove_file(&path);
     }
 

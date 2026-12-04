@@ -3,6 +3,7 @@ use std::io::{self, Write};
 
 use foxy::ast::Stmt;
 use foxy::grid::render_for_repl;
+use foxy::input;
 use foxy::interpreter::Interpreter;
 use foxy::lexer::{Lexer, Token};
 use foxy::parser::Parser;
@@ -16,7 +17,6 @@ pub fn run() {
 
     let mut interpreter = Interpreter::new();
     let mut scopes: Vec<HashMap<String, Value>> = vec![HashMap::new()];
-    let stdin = io::stdin();
 
     'entries: loop {
         let mut buffer = String::new();
@@ -26,11 +26,11 @@ pub fn run() {
             print!("{prompt}");
             let _ = io::stdout().flush();
 
-            let mut line = String::new();
-            if stdin.read_line(&mut line).unwrap_or(0) == 0 {
+            // Through the shared reader, never stdin directly: see `input`.
+            let Some(line) = input::next_line() else {
                 println!();
                 return; // EOF: Ctrl+D / Ctrl+Z
-            }
+            };
             buffer.push_str(&line);
 
             if prompt == PROMPT {

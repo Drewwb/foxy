@@ -1,0 +1,463 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Foxy browse</title>
+<style>
+:root{--bg:#fbfbfa;--elev:#fff;--fg:#1d1f23;--muted:#6d727b;--line:#e5e5e1;--zebra:#f6f6f3;--head:#f1f1ed;--hover:#efeee9;
+--accent:#c4531c;--accent-fg:#fff;--err:#b42318;--err-bg:#fdeceb;--ok:#e3f3e7;--ban-bg:#fff5e0;--ban-fg:#7a4a00;
+--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace}
+@media (prefers-color-scheme:dark){:root{--bg:#151619;--elev:#1d1f23;--fg:#e4e4e2;--muted:#8d929b;--line:#2b2d32;--zebra:#1a1b1f;--head:#1e2024;--hover:#23252a;
+--accent:#ef8a4c;--accent-fg:#1b1206;--err:#ff8f86;--err-bg:#3a1c1a;--ok:#1c3324;--ban-bg:#2a2313;--ban-fg:#eac36e}}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{display:flex;flex-direction:column;height:100dvh;background:var(--bg);color:var(--fg);
+font:14px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",sans-serif;-webkit-font-smoothing:antialiased}
+header{display:flex;align-items:center;gap:12px;padding:10px 16px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.brand{font:600 11px/1 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted);display:flex;align-items:center;gap:6px}
+.brand i{width:8px;height:8px;border-radius:2px;background:var(--accent);transform:rotate(45deg)}
+h1{font-size:16px;font-weight:600;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:40vw}
+.meta{color:var(--muted);font-size:13px;white-space:nowrap}
+.sp{flex:1}
+button{font:inherit;font-size:13px;color:var(--fg);background:var(--elev);border:1px solid var(--line);border-radius:6px;padding:5px 12px;cursor:pointer;white-space:nowrap}
+button:hover{border-color:var(--muted)}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+button:disabled{opacity:.55;cursor:default}
+button.pri{background:var(--accent);border-color:var(--accent);color:var(--accent-fg);font-weight:600}
+button.pri:hover{filter:brightness(1.07)}
+button.lnk{border:0;background:none;padding:3px 6px;color:var(--muted)}
+button.lnk:hover{color:var(--fg)}
+button.danger,button.danger:hover{color:var(--err);font-weight:600}
+.banner{background:var(--ban-bg);color:var(--ban-fg);padding:8px 16px;border-bottom:1px solid var(--line);font-size:13px}
+.wrap{flex:1;overflow:auto;position:relative}
+table{border-collapse:separate;border-spacing:0;min-width:100%}
+th,td{padding:6px 12px;border-bottom:1px solid var(--line);white-space:nowrap;text-align:left;vertical-align:top}
+th{position:sticky;top:0;z-index:2;background:var(--head);font-weight:600;font-size:13px}
+th small{display:block;font:400 10.5px/1.3 var(--mono);color:var(--muted);letter-spacing:.02em;margin-top:1px}
+td{max-width:26em;overflow:hidden;text-overflow:ellipsis;background:var(--bg)}
+tbody tr:nth-child(even)>td{background:var(--zebra)}
+tbody tr:hover>td{background:var(--hover)}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+.g{position:sticky;left:0;z-index:1;color:var(--muted);font:11px/20px var(--mono);text-align:right;border-right:1px solid var(--line);padding:6px 10px;min-width:3.5em}
+th.g{z-index:3;line-height:1.4;vertical-align:bottom;padding-bottom:7px}
+.act{width:100%;padding:3px 8px}
+td.act button{opacity:.0}
+tr:hover td.act button,tr:focus-within td.act button,td.act.on button{opacity:1}
+@media (hover:none){td.act button{opacity:1}}
+.null{color:var(--muted);font-style:italic;opacity:.75}
+td[tabindex]{cursor:default}
+.ed td[tabindex]{cursor:text}
+td:focus{outline:2px solid var(--accent);outline-offset:-2px}
+td.edit{padding:0;overflow:visible}
+td.edit input,td.edit textarea,tr.new input{display:block;width:100%;min-width:7em;font:inherit;color:var(--fg);background:var(--elev);border:0;margin:0;
+padding:6px 11px;outline:2px solid var(--accent);outline-offset:-2px;border-radius:0;resize:none}
+td.num input{text-align:right}
+tr.new td{padding:0;background:var(--elev)}
+tr.new input{outline:1px solid var(--line)}
+tr.new input:focus{outline:2px solid var(--accent)}
+tr.new input::placeholder{color:var(--muted);font-style:italic;opacity:.6}
+tr.new td.g,tr.new td.act{padding:6px 10px}
+td.busy input,td.busy textarea,tr.busy input{opacity:.55;cursor:progress}
+td.bad{background:var(--err-bg)!important}
+td.bad input,td.bad textarea{outline-color:var(--err)}
+.cerr{color:var(--err);font-size:12px;white-space:normal;padding:3px 11px 5px;max-width:26em}
+td.saved{animation:ok 1.2s ease-out}
+@keyframes ok{from{background:var(--ok)}}
+.empty{padding:48px 16px;text-align:center;color:var(--muted)}
+footer{display:flex;gap:12px;align-items:center;padding:6px 16px;border-top:1px solid var(--line);font-size:12px;color:var(--muted);min-height:31px}
+#st{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#st.err{color:var(--err)}
+.hint{white-space:nowrap}
+.hint kbd{font:11px var(--mono);border:1px solid var(--line);border-radius:3px;padding:0 4px}
+.end{margin:auto;max-width:28em;padding:32px 20px;text-align:center}
+.end h2{font-size:18px;margin:0 0 8px}
+.end p{color:var(--muted);margin:0}
+@media (max-width:640px){header{padding:8px 12px;gap:8px}.brand span,.hint{display:none}h1{max-width:50vw}footer{padding:6px 12px}th,td{padding:6px 10px}}
+</style>
+</head>
+<body>
+<header>
+<div class="brand"><i></i><span>foxy browse</span></div>
+<h1 id="name">&nbsp;</h1>
+<span class="meta" id="meta"></span>
+<span class="sp"></span>
+<button id="add" hidden>Add row</button>
+<button id="done" class="pri">Done</button>
+</header>
+<div class="banner" id="ro" hidden>Read-only: this is a query result, not a table.</div>
+<div class="wrap" id="wrap"><div class="empty" id="msg">Loading…</div></div>
+<footer><span id="st" role="status" aria-live="polite"></span><span class="hint" id="hint" hidden>Click a cell to edit · <kbd>Enter</kbd> saves · <kbd>Esc</kbd> cancels · empty = null · Done continues your script</span></footer>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const TOKEN = new URLSearchParams(location.search).get("t") || "";
+let D = null, numCol = [], tbody = null, closing = false;
+const pending = new Set();
+const rowOf = new WeakMap();
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  return e;
+}
+
+class Gone extends Error {}
+
+// One API call. Resolves with the parsed JSON body; throws Gone if the server
+// can't be reached, or Error with a readable message for HTTP-level problems.
+function api(path, body) {
+  const p = (async () => {
+    let res;
+    try {
+      res = await fetch(path, {
+        method: body === undefined ? "GET" : "POST",
+        headers: { "X-Foxy-Token": TOKEN, "Content-Type": "application/json" },
+        body: body === undefined ? undefined : JSON.stringify(body),
+        cache: "no-store",
+      });
+    } catch (e) { throw new Gone("The Foxy script is no longer running."); }
+    if (res.status === 403) throw new Error("Not allowed: this page's token doesn't match. Open the link Foxy printed.");
+    let j = null;
+    try { j = await res.json(); } catch (e) {}
+    if (!res.ok || !j) throw new Error((j && j.error) || "Foxy answered HTTP " + res.status + ".");
+    return j;
+  })();
+  pending.add(p);
+  p.catch(() => {}).finally(() => pending.delete(p));
+  return p;
+}
+
+let stTimer = 0;
+function status(text, isErr) {
+  const s = $("st");
+  s.textContent = text;
+  s.title = text;
+  s.className = isErr ? "err" : "";
+  clearTimeout(stTimer);
+  if (text && !isErr) stTimer = setTimeout(() => { s.textContent = ""; }, 4000);
+}
+function failMsg(e) { return e instanceof Gone ? "Couldn't reach Foxy. Is the script still running?" : e.message; }
+
+// ---- rendering ----
+
+function editText(v) { return v === null || v === undefined ? "" : String(v); }
+
+function fillCell(td, v) {
+  td.textContent = "";
+  td.removeAttribute("title");
+  if (v === null || v === undefined) td.append(el("span", "null", "null"));
+  else {
+    const s = String(v);
+    td.textContent = s;
+    if (s.length > 30 || s.includes("\n")) td.title = s;
+  }
+}
+
+function makeRow(row, i) {
+  const tr = document.createElement("tr");
+  rowOf.set(tr, row);
+  tr.append(el("td", "g", row.id == null ? String(i + 1) : String(row.id)));
+  D.columns.forEach((c, k) => {
+    const td = el("td", numCol[k] ? "num" : "");
+    td.tabIndex = 0;
+    fillCell(td, row.values[k]);
+    tr.append(td);
+  });
+  tr.append(D.editable ? actCell(tr) : el("td", "act"));
+  return tr;
+}
+
+function actCell(tr) {
+  const td = el("td", "act");
+  const del = el("button", "lnk", "Delete");
+  del.onclick = () => {
+    td.replaceChildren();
+    td.classList.add("on");
+    const yes = el("button", "lnk danger", "Confirm?");
+    const no = el("button", "lnk", "Cancel");
+    no.onclick = () => { td.classList.remove("on"); td.replaceChildren(del); del.focus(); };
+    yes.onclick = () => deleteRow(tr, yes, no);
+    td.append(yes, no);
+    yes.focus();
+  };
+  td.append(del);
+  return td;
+}
+
+function render() {
+  document.title = D.name + " · Foxy browse";
+  $("name").textContent = D.name;
+  $("name").title = D.name;
+  $("ro").hidden = D.editable;
+  $("add").hidden = !D.editable;
+  $("hint").hidden = false;
+  if (!D.editable) $("hint").textContent = "Click Done to continue your script";
+  numCol = D.columns.map((c, k) => {
+    if (D.editable && /INT|REAL|FLOA|DOUB|NUM|DEC/i.test(c.type)) return true;
+    let any = false;
+    for (const r of D.rows) {
+      const v = r.values[k];
+      if (v === null || v === undefined) continue;
+      if (typeof v !== "number") return false;
+      any = true;
+    }
+    return any;
+  });
+  const table = el("table", D.editable ? "ed" : "");
+  const hr = document.createElement("tr");
+  hr.append(el("th", "g", D.editable ? "rowid" : "#"));
+  D.columns.forEach((c, k) => {
+    const th = el("th", numCol[k] ? "num" : "", c.name);
+    th.append(el("small", "", c.type));
+    hr.append(th);
+  });
+  hr.append(el("th", "act"));
+  const thead = el("thead");
+  thead.append(hr);
+  table.append(thead);
+  tbody = el("tbody");
+  const frag = document.createDocumentFragment();
+  D.rows.forEach((r, i) => frag.append(makeRow(r, i)));
+  tbody.append(frag);
+  table.append(tbody);
+  tbody.addEventListener("click", onClick);
+  tbody.addEventListener("keydown", onKey);
+  const wrap = $("wrap");
+  wrap.replaceChildren(table, el("div", "empty", D.editable ? "No rows yet. Use Add row to make one." : "No rows"));
+  count();
+}
+
+function count() {
+  const n = tbody.querySelectorAll("tr:not(.new)").length;
+  $("meta").textContent = n + (n === 1 ? " row" : " rows") + (D.editable ? "" : " · read-only");
+  $("wrap").lastChild.hidden = tbody.rows.length > 0;
+}
+
+// ---- cell editing ----
+
+function colIndex(td) { return td.cellIndex - 1; }
+function dataCell(t) {
+  const td = t.closest && t.closest("td");
+  return td && td.tabIndex === 0 && !td.closest("tr.new") ? td : null;
+}
+
+function onClick(e) {
+  if (!D.editable) return;
+  const td = dataCell(e.target);
+  if (td && !td.classList.contains("edit")) startEdit(td);
+}
+
+function onKey(e) {
+  const td = e.target;
+  if (td.tagName !== "TD" || td.classList.contains("edit")) return;
+  const k = e.key;
+  const moves = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] };
+  if (moves[k]) {
+    const [dr, dc] = moves[k];
+    const tr = td.parentNode.parentNode.rows[td.parentNode.sectionRowIndex + dr];
+    const next = tr && tr.cells[td.cellIndex + dc];
+    if (next && next.tabIndex === 0) { e.preventDefault(); next.focus(); }
+  } else if (D.editable && (k === "Enter" || k === "F2")) {
+    e.preventDefault(); startEdit(td);
+  } else if (D.editable && k.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    e.preventDefault(); startEdit(td, k);
+  }
+}
+
+function startEdit(td, typed) {
+  const row = rowOf.get(td.parentNode);
+  const k = colIndex(td);
+  const orig = editText(row.values[k]);
+  const multi = orig.includes("\n");
+  const inp = document.createElement(multi ? "textarea" : "input");
+  if (multi) inp.rows = Math.min(6, orig.split("\n").length);
+  inp.value = typed != null ? typed : orig;
+  inp.setAttribute("aria-label", D.columns[k].name);
+  inp.spellcheck = false;
+  const w = td.offsetWidth;
+  td.classList.add("edit");
+  td.removeAttribute("title");
+  td.replaceChildren(inp);
+  inp.style.width = Math.max(w, 120) + "px";
+  inp.focus();
+  if (typed == null) inp.select();
+  const st = { failed: null, busy: false };
+  const done = () => { td.classList.remove("edit", "bad", "busy"); fillCell(td, row.values[k]); };
+  const cancel = () => { if (st.busy) return; done(); td.focus(); };
+  const commit = async (fromBlur) => {
+    if (st.busy) return;
+    const text = inp.value;
+    if (text === orig) { done(); if (!fromBlur) td.focus(); return; }
+    if (fromBlur && text === st.failed) return; // already showed why; leave it open
+    st.busy = true;
+    td.classList.add("busy");
+    inp.readOnly = true;
+    let r, err;
+    try { r = await api("/api/update", { id: row.id, column: D.columns[k].name, value: text === "" ? null : text }); }
+    catch (e) { err = failMsg(e); }
+    st.busy = false;
+    td.classList.remove("busy");
+    inp.readOnly = false;
+    if (r && r.ok) {
+      row.values[k] = r.value === undefined ? null : r.value;
+      const hadFocus = document.activeElement === inp;
+      done();
+      td.classList.add("saved");
+      setTimeout(() => td.classList.remove("saved"), 1300);
+      if (hadFocus) td.focus();
+      status("Saved " + D.columns[k].name + ".");
+      return;
+    }
+    err = err || (r && r.error) || "Not saved.";
+    st.failed = text;
+    td.classList.add("bad");
+    let box = td.querySelector(".cerr");
+    if (!box) { box = el("div", "cerr"); td.append(box); }
+    box.textContent = err;
+    status(D.columns[k].name + ": " + err + " (still editing; Esc to undo)", true);
+    if (!fromBlur) inp.focus();
+  };
+  inp.addEventListener("keydown", e => {
+    if (e.key === "Escape") { e.preventDefault(); cancel(); }
+    else if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); commit(false); }
+  });
+  inp.addEventListener("blur", () => { if (td.classList.contains("edit")) commit(true); });
+}
+
+// ---- add / delete rows ----
+
+function addRow() {
+  const tr = el("tr", "new");
+  tr.append(el("td", "g", "new"));
+  const inputs = D.columns.map((c, k) => {
+    const td = el("td", numCol[k] ? "num" : "");
+    const inp = document.createElement("input");
+    inp.placeholder = "null";
+    inp.spellcheck = false;
+    inp.setAttribute("aria-label", c.name);
+    td.append(inp);
+    tr.append(td);
+    return inp;
+  });
+  const act = el("td", "act on");
+  const save = el("button", "lnk", "Save");
+  save.style.color = "var(--accent)";
+  save.style.fontWeight = "600";
+  const cancel = el("button", "lnk", "Cancel");
+  act.append(save, cancel);
+  tr.append(act);
+  let busy = false;
+  const doCancel = () => { if (busy) return; tr.remove(); count(); };
+  const doSave = async () => {
+    if (busy) return;
+    busy = true;
+    tr.classList.add("busy");
+    save.disabled = cancel.disabled = true;
+    const values = {};
+    inputs.forEach((inp, k) => { if (inp.value !== "") values[D.columns[k].name] = inp.value; });
+    let r, err;
+    try { r = await api("/api/insert", { values }); } catch (e) { err = failMsg(e); }
+    busy = false;
+    tr.classList.remove("busy");
+    save.disabled = cancel.disabled = false;
+    if (r && r.ok && r.row) {
+      D.rows.push(r.row);
+      const nr = makeRow(r.row, D.rows.length - 1);
+      tr.replaceWith(nr);
+      for (const c of nr.cells) c.classList.add("saved");
+      count();
+      status("Row " + r.row.id + " added.");
+      return;
+    }
+    err = err || (r && r.error) || "Not saved.";
+    status("New row: " + err, true);
+    save.textContent = "Retry";
+  };
+  save.onclick = doSave;
+  cancel.onclick = doCancel;
+  tr.addEventListener("keydown", e => {
+    if (e.target.tagName !== "INPUT") return;
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); doSave(); }
+    else if (e.key === "Escape") { e.preventDefault(); doCancel(); }
+  });
+  tbody.append(tr);
+  count();
+  if (inputs[0]) { inputs[0].focus(); tr.scrollIntoView({ block: "nearest" }); }
+}
+
+async function deleteRow(tr, yes, no) {
+  if (yes.disabled) return;
+  yes.disabled = no.disabled = true;
+  yes.textContent = "Deleting…";
+  const row = rowOf.get(tr);
+  let r, err;
+  try { r = await api("/api/delete", { id: row.id }); } catch (e) { err = failMsg(e); }
+  if (r && r.ok) {
+    const i = D.rows.indexOf(row);
+    if (i >= 0) D.rows.splice(i, 1);
+    const next = tr.nextElementSibling || tr.previousElementSibling;
+    tr.remove();
+    count();
+    if (next && next.cells[1] && next.cells[1].tabIndex === 0) next.cells[1].focus();
+    status("Row " + row.id + " deleted.");
+    return;
+  }
+  status("Delete row " + row.id + ": " + (err || (r && r.error) || "failed."), true);
+  yes.disabled = no.disabled = false;
+  yes.textContent = "Confirm?";
+}
+
+// ---- done / closed ----
+
+function endPage(title, text) {
+  const box = el("div", "end");
+  box.append(el("h2", "", title), el("p", "", text));
+  document.body.replaceChildren(box);
+  document.title = title + " · Foxy browse";
+}
+
+async function done() {
+  if (closing) return;
+  closing = true;
+  const b = $("done");
+  b.disabled = true;
+  b.textContent = "Closing…";
+  if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+  await Promise.allSettled([...pending]);
+  try {
+    const r = await api("/api/close", {});
+    if (r.ok === false) throw new Error(r.error || "Close failed.");
+    endPage("Closed", "Closed — you can close this tab; your script has continued.");
+  } catch (e) {
+    if (e instanceof Gone) return endPage("Not running", "The Foxy script is no longer running.");
+    status(e.message, true);
+    closing = false;
+    b.disabled = false;
+    b.textContent = "Done";
+  }
+}
+
+// ---- start ----
+
+$("add").onclick = addRow;
+$("done").onclick = done;
+(async () => {
+  if (!TOKEN) { $("msg").textContent = "This page needs the link Foxy printed (it carries a ?t= token)."; return; }
+  try {
+    D = await api("/api/data");
+    if (!Array.isArray(D.columns) || !Array.isArray(D.rows)) throw new Error("Foxy sent data this page doesn't understand.");
+    D.name = String(D.name == null ? "browse" : D.name);
+    D.editable = D.editable === true;
+    render();
+  } catch (e) {
+    if (e instanceof Gone) return endPage("Not running", "The Foxy script is no longer running.");
+    $("msg").textContent = e.message;
+    $("msg").style.color = "var(--err)";
+  }
+})();
+</script>
+</body>
+</html>

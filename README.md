@@ -163,9 +163,9 @@ Kept in spirit where noted; the implementations do not survive.
 ### Milestone 3 — Instant UI (Weeks 25–32)
 *"The BROWSE moment."*
 
-- [ ] `browse <cursor>` opens a live, editable data grid in the browser (localhost server auto-spawned).
+- [x] `browse <cursor>` opens a live, editable data grid in the browser (localhost server auto-spawned). `browse customers` edits a table (cells, add row, delete row); `browse rows` shows a query result read-only. It waits until you click Done or press Enter, then the script continues and sees the edits. Bound to 127.0.0.1 with a per-session token. See [`docs/browse.md`](docs/browse.md).
 - [ ] TUI fallback for terminal-only environments.
-- [ ] Two-way binding: edits in the grid write back through the same validation as code.
+- [x] Two-way binding: edits in the grid write back through the same validation as code (same column checks, value conversion, and one transaction per change as `insert`/`update`/`delete`).
 - [ ] Minimal layout primitives: forms with fields, buttons, and actions declared in Foxy — no HTML/CSS/JS required from the user.
 
 **Exit criteria:** a screencast of `open table inspections` → `browse` → editing live data. This is the demo that makes people say "wait, what?" — it should be under 30 seconds.

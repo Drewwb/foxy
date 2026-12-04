@@ -23,6 +23,7 @@ pub enum Token {
     Update,
     Delete,
     Describe,
+    Browse,
     And,
     Or,
     True,
@@ -361,6 +362,7 @@ impl Lexer {
             "update" => Token::Update,
             "delete" => Token::Delete,
             "describe" => Token::Describe,
+            "browse" => Token::Browse,
             "and" => Token::And,
             "or" => Token::Or,
             "true" => Token::True,
@@ -455,7 +457,7 @@ mod tests {
     #[test]
     fn lexes_control_flow_keywords() {
         assert_eq!(
-            lex("if else while for in import open insert update delete describe and or"),
+            lex("if else while for in import open insert update delete describe browse and or"),
             vec![
                 Token::If,
                 Token::Else,
@@ -468,6 +470,7 @@ mod tests {
                 Token::Update,
                 Token::Delete,
                 Token::Describe,
+                Token::Browse,
                 Token::And,
                 Token::Or,
                 Token::Eof,

@@ -4,6 +4,7 @@ use rusqlite::types::{Value as SqlValue, ValueRef};
 use rusqlite::{Connection, OpenFlags, config::DbConfig};
 
 use crate::ast::{BinOp, Expr, LogicalOp, Stmt, UnaryOp};
+use crate::browse::{self, Grid};
 use crate::value::Value;
 
 type Scope = HashMap<String, Value>;
@@ -27,12 +28,20 @@ enum Signal {
 
 type SigResult<T> = Result<T, Signal>;
 
+/// Lets the SQL helpers, which `browse` shares and which can only fail
+/// fatally, return plain `String` errors and still work with `?` here.
+impl From<String> for Signal {
+    fn from(message: String) -> Self {
+        Signal::Fatal(message)
+    }
+}
+
 /// A whole table read from the database: column names, rows in column order,
 /// and (when asked for) each row's SQLite rowid.
-struct TableData {
-    columns: Vec<String>,
-    rows: Vec<Vec<Value>>,
-    rowids: Vec<i64>,
+pub(crate) struct TableData {
+    pub(crate) columns: Vec<String>,
+    pub(crate) rows: Vec<Vec<Value>>,
+    pub(crate) rowids: Vec<i64>,
 }
 
 pub struct Interpreter {
@@ -220,6 +229,7 @@ impl Interpreter {
                 where_clause,
                 ..
             } => self.exec_delete(table, where_clause, scopes),
+            Stmt::Browse { name, .. } => self.exec_browse(name, scopes),
             Stmt::Open(path) => {
                 // No CREATE flag: opening a path that doesn't exist is an
                 // error, so a typo'd filename can't silently make an empty db.
@@ -373,58 +383,6 @@ impl Interpreter {
         })
     }
 
-    /// Reads every row of `table` from the open database, as Foxy values in
-    /// column order. With `with_rowids`, also returns each row's SQLite rowid,
-    /// which `update` and `delete` use to target exactly the matching rows.
-    fn fetch_table(&self, table: &str, with_rowids: bool) -> SigResult<TableData> {
-        let db = self.db()?;
-        let sql = if with_rowids {
-            format!("SELECT rowid, * FROM {}", quote_ident(table))
-        } else {
-            format!("SELECT * FROM {}", quote_ident(table))
-        };
-        let sql_err = |e: rusqlite::Error| table_error(table, e);
-
-        let mut stmt = db.prepare(&sql).map_err(sql_err)?;
-        let skip = usize::from(with_rowids);
-        let columns: Vec<String> = stmt
-            .column_names()
-            .into_iter()
-            .skip(skip)
-            .map(String::from)
-            .collect();
-        let mut result = stmt.query([]).map_err(sql_err)?;
-        let mut rows = Vec::new();
-        let mut rowids = Vec::new();
-        while let Some(row) = result.next().map_err(sql_err)? {
-            if with_rowids {
-                rowids.push(row.get::<_, i64>(0).map_err(sql_err)?);
-            }
-            let mut values = Vec::with_capacity(columns.len());
-            for (i, name) in columns.iter().enumerate() {
-                values.push(match row.get_ref(i + skip).map_err(sql_err)? {
-                    ValueRef::Null => Value::Null,
-                    ValueRef::Integer(n) => Value::Int(n),
-                    ValueRef::Real(f) => Value::Float(f),
-                    ValueRef::Text(bytes) => {
-                        Value::Str(String::from_utf8_lossy(bytes).into_owned())
-                    }
-                    ValueRef::Blob(_) => {
-                        return Err(Signal::Fatal(format!(
-                            "column '{name}' holds binary data, which Foxy can't represent yet"
-                        )));
-                    }
-                });
-            }
-            rows.push(values);
-        }
-        Ok(TableData {
-            columns,
-            rows,
-            rowids,
-        })
-    }
-
     /// `insert into table record`: the record's fields become the columns.
     fn exec_insert(
         &mut self,
@@ -440,27 +398,9 @@ impl Interpreter {
                 )));
             }
         };
-        let table_columns = self.fetch_table(table, false)?.columns;
-        let mut names = Vec::with_capacity(fields.len());
-        let mut params = Vec::with_capacity(fields.len());
-        for (field, value) in &fields {
-            names.push(quote_ident(&resolve_column(table, &table_columns, field)?));
-            params.push(to_sql(field, value)?);
-        }
-
-        let sql = if names.is_empty() {
-            format!("INSERT INTO {} DEFAULT VALUES", quote_ident(table))
-        } else {
-            let placeholders = vec!["?"; names.len()].join(", ");
-            format!(
-                "INSERT INTO {} ({}) VALUES ({placeholders})",
-                quote_ident(table),
-                names.join(", ")
-            )
-        };
-        self.db()?
-            .execute(&sql, rusqlite::params_from_iter(params))
-            .map_err(|e| Signal::Fatal(format!("insert failed: {e}")))?;
+        let db = self.db()?;
+        let columns = fetch_table(db, table, false)?.columns;
+        insert_record(db, table, &columns, &fields)?;
         Ok(())
     }
 
@@ -474,10 +414,10 @@ impl Interpreter {
         where_clause: &Expr,
         scopes: &mut ScopeStack,
     ) -> SigResult<()> {
-        let data = self.fetch_table(table, true)?;
+        let data = fetch_table(self.db()?, table, true)?;
         let mut targets = Vec::with_capacity(assignments.len());
         for (column, _) in assignments {
-            targets.push(quote_ident(&resolve_column(table, &data.columns, column)?));
+            targets.push(resolve_column(table, &data.columns, column)?);
         }
 
         let mut changes = Vec::new();
@@ -490,16 +430,8 @@ impl Interpreter {
             }
         }
 
-        let set_list = targets
-            .iter()
-            .map(|t| format!("{t} = ?"))
-            .collect::<Vec<_>>()
-            .join(", ");
-        let sql = format!(
-            "UPDATE {} SET {set_list} WHERE rowid = ?",
-            quote_ident(table)
-        );
-        self.write_rows(&sql, changes, "update")
+        write_rows(self.db()?, &update_sql(table, &targets), changes, "update")?;
+        Ok(())
     }
 
     /// For one row (already in scope): `None` if `where` is false, otherwise
@@ -527,7 +459,7 @@ impl Interpreter {
         where_clause: &Expr,
         scopes: &mut ScopeStack,
     ) -> SigResult<()> {
-        let data = self.fetch_table(table, true)?;
+        let data = fetch_table(self.db()?, table, true)?;
         let mut doomed = Vec::new();
         for (row, rowid) in data.rows.into_iter().zip(data.rowids) {
             scopes.push(data.columns.iter().cloned().zip(row).collect());
@@ -537,24 +469,29 @@ impl Interpreter {
                 doomed.push((rowid, Vec::new()));
             }
         }
-        let sql = format!("DELETE FROM {} WHERE rowid = ?", quote_ident(table));
-        self.write_rows(&sql, doomed, "delete")
+        write_rows(self.db()?, &delete_sql(table), doomed, "delete")?;
+        Ok(())
     }
 
-    /// Runs `sql` once per (rowid, values) pair inside one transaction. The
-    /// values bind to the leading `?`s and the rowid to the last one.
-    fn write_rows(&self, sql: &str, rows: Vec<(i64, Vec<SqlValue>)>, what: &str) -> SigResult<()> {
-        let fail = |e: rusqlite::Error| Signal::Fatal(format!("{what} failed: {e}"));
-        let tx = self.db()?.unchecked_transaction().map_err(fail)?;
-        {
-            let mut stmt = tx.prepare(sql).map_err(fail)?;
-            for (rowid, mut values) in rows {
-                values.push(SqlValue::Integer(rowid));
-                stmt.execute(rusqlite::params_from_iter(values))
-                    .map_err(fail)?;
+    /// `browse name`: like `from`, a variable holding a list of records wins
+    /// over a table. A list opens read-only (edits would have nowhere to go);
+    /// a table opens editable. Returns once the user is done.
+    fn exec_browse(&self, name: &str, scopes: &ScopeStack) -> SigResult<()> {
+        let grid = match find_variable(scopes, name) {
+            Some(value) => {
+                let (columns, rows) = rows_from_records(name, value)?;
+                Grid::List {
+                    name: name.to_string(),
+                    columns,
+                    rows,
+                }
             }
-        }
-        tx.commit().map_err(fail)
+            None => Grid::Table {
+                db: self.db()?,
+                name: name.to_string(),
+            },
+        };
+        Ok(browse::browse(&grid)?)
     }
 
     /// `describe name`: one record per column with its `column` name, `type`,
@@ -563,67 +500,33 @@ impl Interpreter {
     /// type ("any" if none); for a list, it's the Foxy types seen, joined
     /// with `|` ("null" if every value is null).
     fn eval_describe(&self, name: &str, scopes: &ScopeStack) -> SigResult<Value> {
-        let cursor = scopes
-            .iter()
-            .rev()
-            .find_map(|scope| scope.get(name))
-            .cloned();
-        let (columns, rows, declared) = match cursor {
+        let (columns, rows, types) = match find_variable(scopes, name) {
             Some(value) => {
                 let (columns, rows) = rows_from_records(name, value)?;
-                (columns, rows, None)
+                let types = (0..columns.len()).map(|i| seen_types(&rows, i)).collect();
+                (columns, rows, types)
             }
             None => {
-                let data = self.fetch_table(name, false)?;
-                let types = self.declared_types(name)?;
-                (data.columns, data.rows, Some(types))
+                let db = self.db()?;
+                let data = fetch_table(db, name, false)?;
+                let types: Vec<String> = table_columns(db, name)?
+                    .into_iter()
+                    .map(|(_, declared)| declared)
+                    .collect();
+                (data.columns, data.rows, types)
             }
         };
 
         let mut out = Vec::with_capacity(columns.len());
-        for (i, column) in columns.iter().enumerate() {
+        for (i, (column, type_text)) in columns.into_iter().zip(types).enumerate() {
             let nulls = rows.iter().filter(|row| row[i] == Value::Null).count();
-            let type_text = match &declared {
-                Some(types) => match types.get(i).map(String::as_str) {
-                    Some("") | None => "any".to_string(),
-                    Some(t) => t.to_string(),
-                },
-                None => {
-                    let mut seen: Vec<&str> = Vec::new();
-                    for row in &rows {
-                        let t = row[i].type_name();
-                        if row[i] != Value::Null && !seen.contains(&t) {
-                            seen.push(t);
-                        }
-                    }
-                    if seen.is_empty() {
-                        "null".to_string()
-                    } else {
-                        seen.join("|")
-                    }
-                }
-            };
             out.push(Value::Record(vec![
-                ("column".into(), Value::Str(column.clone())),
+                ("column".into(), Value::Str(column)),
                 ("type".into(), Value::Str(type_text)),
                 ("nulls".into(), Value::Int(nulls as i64)),
             ]));
         }
         Ok(Value::List(out))
-    }
-
-    /// Declared SQLite types of a table's columns, in column order.
-    fn declared_types(&self, table: &str) -> SigResult<Vec<String>> {
-        let sql = format!("PRAGMA table_info({})", quote_ident(table));
-        let fail = |e: rusqlite::Error| table_error(table, e);
-        let db = self.db()?;
-        let mut stmt = db.prepare(&sql).map_err(fail)?;
-        let types = stmt
-            .query_map([], |r| r.get::<_, String>(2))
-            .map_err(fail)?
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(fail)?;
-        Ok(types)
     }
 
     /// Evaluates a `select`: reads the source, keeps the rows where the
@@ -644,12 +547,7 @@ impl Interpreter {
         where_clause: Option<&Expr>,
         scopes: &mut ScopeStack,
     ) -> SigResult<Value> {
-        let cursor = scopes
-            .iter()
-            .rev()
-            .find_map(|scope| scope.get(table))
-            .cloned();
-        let (column_names, rows) = match cursor {
+        let (column_names, rows) = match find_variable(scopes, table) {
             Some(value) => {
                 let (column_names, rows) = rows_from_records(table, value)?;
                 if rows.is_empty() {
@@ -659,7 +557,7 @@ impl Interpreter {
                 (column_names, rows)
             }
             None => {
-                let data = self.fetch_table(table, false)?;
+                let data = fetch_table(self.db()?, table, false)?;
                 (data.columns, data.rows)
             }
         };
@@ -668,16 +566,7 @@ impl Interpreter {
         // fails even when the table is empty. SQLite names are case-insensitive.
         let mut picks = Vec::with_capacity(columns.len());
         for col in columns {
-            let Some(i) = column_names
-                .iter()
-                .position(|c| c.eq_ignore_ascii_case(col))
-            else {
-                return Err(Signal::Fatal(format!(
-                    "unknown column '{col}' in '{table}' (columns: {})",
-                    column_names.join(", ")
-                )));
-            };
-            picks.push((col.clone(), i));
+            picks.push((col.clone(), column_index(table, &column_names, col)?));
         }
 
         let mut out = Vec::new();
@@ -748,6 +637,17 @@ impl Interpreter {
     }
 }
 
+/// The value of variable `name` in the innermost scope that has it, if any.
+/// `from`, `describe`, and `browse` use this to let a variable win over a
+/// table of the same name.
+fn find_variable(scopes: &ScopeStack, name: &str) -> Option<Value> {
+    scopes
+        .iter()
+        .rev()
+        .find_map(|scope| scope.get(name))
+        .cloned()
+}
+
 /// Turns a variable used as a `select` source into columns and rows. It must
 /// hold a list of records. Columns are every field name seen, in first-seen
 /// order; a record missing a field contributes `null` for it.
@@ -793,38 +693,234 @@ fn rows_from_records(name: &str, value: Value) -> SigResult<(Vec<String>, Vec<Ve
     Ok((column_names, rows))
 }
 
-/// Turns a SQLite error from reading `table` into a Foxy error message.
-fn table_error(table: &str, e: rusqlite::Error) -> Signal {
-    let msg = e.to_string();
-    if msg.starts_with("no such table") {
-        Signal::Fatal(format!("unknown table '{table}'"))
-    } else if msg.contains("no such column: rowid") {
-        Signal::Fatal(format!(
-            "table '{table}' has no rowid, which update/delete need (WITHOUT ROWID tables aren't supported)"
-        ))
+/// The Foxy types seen in column `i` of `rows`, joined with `|` ("null" if
+/// every value is null): a list's column type, for `describe` and `browse`.
+pub(crate) fn seen_types(rows: &[Vec<Value>], i: usize) -> String {
+    let mut seen: Vec<&str> = Vec::new();
+    for row in rows {
+        let t = row[i].type_name();
+        if row[i] != Value::Null && !seen.contains(&t) {
+            seen.push(t);
+        }
+    }
+    if seen.is_empty() {
+        "null".to_string()
     } else {
-        Signal::Fatal(format!("query failed: {msg}"))
+        seen.join("|")
     }
 }
 
-/// Finds `name` among a table's columns (case-insensitively, like SQLite)
-/// and returns the column's real spelling.
-fn resolve_column(table: &str, columns: &[String], name: &str) -> SigResult<String> {
+// --- SQL helpers, shared by the write statements and `browse` ---
+
+/// Reads every row of `table`, as Foxy values in column order. With
+/// `with_rowids`, also returns each row's SQLite rowid, which `update`,
+/// `delete`, and `browse` use to target exactly the right rows.
+pub(crate) fn fetch_table(
+    db: &Connection,
+    table: &str,
+    with_rowids: bool,
+) -> Result<TableData, String> {
+    let selected = if with_rowids { "rowid, *" } else { "*" };
+    let sql = format!("SELECT {selected} FROM {}", quote_ident(table));
+    read_rows(db, table, &sql, [], with_rowids)
+}
+
+/// The row of `table` with this rowid, or `None` if there isn't one.
+pub(crate) fn fetch_row(
+    db: &Connection,
+    table: &str,
+    rowid: i64,
+) -> Result<Option<Vec<Value>>, String> {
+    let sql = format!("SELECT * FROM {} WHERE rowid = ?", quote_ident(table));
+    let data = read_rows(db, table, &sql, [rowid], false)?;
+    Ok(data.rows.into_iter().next())
+}
+
+/// Runs a `SELECT` on `table` and converts each row to Foxy values. With
+/// `with_rowids`, the first result column is the rowid.
+fn read_rows(
+    db: &Connection,
+    table: &str,
+    sql: &str,
+    params: impl rusqlite::Params,
+    with_rowids: bool,
+) -> Result<TableData, String> {
+    let sql_err = |e: rusqlite::Error| table_error(table, e);
+
+    let mut stmt = db.prepare(sql).map_err(sql_err)?;
+    let skip = usize::from(with_rowids);
+    let columns: Vec<String> = stmt
+        .column_names()
+        .into_iter()
+        .skip(skip)
+        .map(String::from)
+        .collect();
+    let mut result = stmt.query(params).map_err(sql_err)?;
+    let mut rows = Vec::new();
+    let mut rowids = Vec::new();
+    while let Some(row) = result.next().map_err(sql_err)? {
+        if with_rowids {
+            rowids.push(row.get::<_, i64>(0).map_err(sql_err)?);
+        }
+        let mut values = Vec::with_capacity(columns.len());
+        for (i, name) in columns.iter().enumerate() {
+            values.push(match row.get_ref(i + skip).map_err(sql_err)? {
+                ValueRef::Null => Value::Null,
+                ValueRef::Integer(n) => Value::Int(n),
+                ValueRef::Real(f) => Value::Float(f),
+                ValueRef::Text(bytes) => Value::Str(String::from_utf8_lossy(bytes).into_owned()),
+                ValueRef::Blob(_) => {
+                    return Err(format!(
+                        "column '{name}' holds binary data, which Foxy can't represent yet"
+                    ));
+                }
+            });
+        }
+        rows.push(values);
+    }
+    Ok(TableData {
+        columns,
+        rows,
+        rowids,
+    })
+}
+
+/// Each column of `table` with its declared SQLite type ("any" if none), in
+/// column order: what `describe` and `browse` report. These are exactly the
+/// columns `SELECT *` returns, so they line up with [`fetch_table`]'s:
+/// `table_xinfo` includes generated columns (which plain `table_info` skips),
+/// and hidden columns of virtual tables (`hidden = 1`) are left out.
+pub(crate) fn table_columns(db: &Connection, table: &str) -> Result<Vec<(String, String)>, String> {
+    let sql = "SELECT name, type FROM pragma_table_xinfo(?) WHERE hidden != 1";
+    let fail = |e: rusqlite::Error| table_error(table, e);
+    let mut stmt = db.prepare(sql).map_err(fail)?;
+    let columns = stmt
+        .query_map([table], |r| {
+            let declared: String = r.get(1)?;
+            let declared = if declared.is_empty() {
+                "any".to_string()
+            } else {
+                declared
+            };
+            Ok((r.get(0)?, declared))
+        })
+        .map_err(fail)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(fail)?;
+    Ok(columns)
+}
+
+/// Inserts one row into `table`, whose `columns` are already known. Field
+/// names pick the columns (matched like [`resolve_column`]); no fields means
+/// a row of defaults. Returns the new row's rowid.
+pub(crate) fn insert_record(
+    db: &Connection,
+    table: &str,
+    columns: &[String],
+    fields: &[(String, Value)],
+) -> Result<i64, String> {
+    let mut names = Vec::with_capacity(fields.len());
+    let mut params = Vec::with_capacity(fields.len());
+    for (field, value) in fields {
+        names.push(quote_ident(&resolve_column(table, columns, field)?));
+        params.push(to_sql(field, value)?);
+    }
+
+    let sql = if names.is_empty() {
+        format!("INSERT INTO {} DEFAULT VALUES", quote_ident(table))
+    } else {
+        let placeholders = vec!["?"; names.len()].join(", ");
+        format!(
+            "INSERT INTO {} ({}) VALUES ({placeholders})",
+            quote_ident(table),
+            names.join(", ")
+        )
+    };
+    db.execute(&sql, rusqlite::params_from_iter(params))
+        .map_err(|e| format!("insert failed: {e}"))?;
+    Ok(db.last_insert_rowid())
+}
+
+/// `UPDATE table SET col = ?, ... WHERE rowid = ?`, for [`write_rows`].
+pub(crate) fn update_sql(table: &str, columns: &[String]) -> String {
+    let set_list = columns
+        .iter()
+        .map(|c| format!("{} = ?", quote_ident(c)))
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!(
+        "UPDATE {} SET {set_list} WHERE rowid = ?",
+        quote_ident(table)
+    )
+}
+
+/// `DELETE FROM table WHERE rowid = ?`, for [`write_rows`].
+pub(crate) fn delete_sql(table: &str) -> String {
+    format!("DELETE FROM {} WHERE rowid = ?", quote_ident(table))
+}
+
+/// Runs `sql` once per (rowid, values) pair inside one transaction, and
+/// returns how many rows it changed. The values bind to the leading `?`s and
+/// the rowid to the last one.
+pub(crate) fn write_rows(
+    db: &Connection,
+    sql: &str,
+    rows: Vec<(i64, Vec<SqlValue>)>,
+    what: &str,
+) -> Result<usize, String> {
+    let fail = |e: rusqlite::Error| format!("{what} failed: {e}");
+    let tx = db.unchecked_transaction().map_err(fail)?;
+    let mut changed = 0;
+    {
+        let mut stmt = tx.prepare(sql).map_err(fail)?;
+        for (rowid, mut values) in rows {
+            values.push(SqlValue::Integer(rowid));
+            changed += stmt
+                .execute(rusqlite::params_from_iter(values))
+                .map_err(fail)?;
+        }
+    }
+    tx.commit().map_err(fail)?;
+    Ok(changed)
+}
+
+/// Turns a SQLite error from reading `table` into a Foxy error message.
+fn table_error(table: &str, e: rusqlite::Error) -> String {
+    let msg = e.to_string();
+    if msg.starts_with("no such table") {
+        format!("unknown table '{table}'")
+    } else if msg.contains("no such column: rowid") {
+        format!(
+            "table '{table}' has no rowid, which update, delete, and browse need (views and WITHOUT ROWID tables aren't supported)"
+        )
+    } else {
+        format!("query failed: {msg}")
+    }
+}
+
+/// Where `name` is among a table's columns, matched case-insensitively like
+/// SQLite.
+pub(crate) fn column_index(table: &str, columns: &[String], name: &str) -> Result<usize, String> {
     columns
         .iter()
-        .find(|c| c.eq_ignore_ascii_case(name))
-        .cloned()
+        .position(|c| c.eq_ignore_ascii_case(name))
         .ok_or_else(|| {
-            Signal::Fatal(format!(
+            format!(
                 "unknown column '{name}' in '{table}' (columns: {})",
                 columns.join(", ")
-            ))
+            )
         })
+}
+
+/// Finds `name` among a table's columns, like [`column_index`], and returns
+/// the column's real spelling.
+fn resolve_column(table: &str, columns: &[String], name: &str) -> Result<String, String> {
+    column_index(table, columns, name).map(|i| columns[i].clone())
 }
 
 /// Converts a Foxy value into one SQLite can store. Bools are stored as 1/0,
 /// SQLite's convention; lists, records, and Results can't be stored.
-fn to_sql(column: &str, value: &Value) -> SigResult<SqlValue> {
+pub(crate) fn to_sql(column: &str, value: &Value) -> Result<SqlValue, String> {
     Ok(match value {
         Value::Null => SqlValue::Null,
         Value::Int(n) => SqlValue::Integer(*n),
@@ -832,9 +928,9 @@ fn to_sql(column: &str, value: &Value) -> SigResult<SqlValue> {
         Value::Str(s) => SqlValue::Text(s.clone()),
         Value::Bool(b) => SqlValue::Integer(i64::from(*b)),
         other => {
-            return Err(Signal::Fatal(format!(
+            return Err(format!(
                 "cannot store {other} in column '{column}': only numbers, strings, bools, and null fit in a table"
-            )));
+            ));
         }
     })
 }
@@ -1692,6 +1788,38 @@ var result = describe customers"#
     }
 
     #[test]
+    fn describe_lines_types_up_with_generated_columns() {
+        let (path, db) = temp_db("describe_generated");
+        Connection::open(&path)
+            .unwrap()
+            .execute_batch(
+                "CREATE TABLE sized (w INTEGER, area INTEGER AS (w * w), label TEXT);
+                 INSERT INTO sized (w, label) VALUES (3, 'small');",
+            )
+            .unwrap();
+        let src = format!(
+            r#"open "{db}"
+var d = describe sized
+var result = select column, type from d"#
+        );
+        let row = |c: &str, t: &str| {
+            Value::Record(vec![
+                ("column".into(), Value::Str(c.into())),
+                ("type".into(), Value::Str(t.into())),
+            ])
+        };
+        assert_eq!(
+            eval_result(&src),
+            Value::List(vec![
+                row("w", "INTEGER"),
+                row("area", "INTEGER"),
+                row("label", "TEXT"),
+            ])
+        );
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
     fn describe_a_list_reports_the_types_it_sees() {
         let src = r#"var people = [{ name: "Ann", age: 34 }, { name: "Bo", age: 1.5 }, { name: "Cy" }]
 var d = describe people
@@ -1713,6 +1841,20 @@ var result = select type, nulls from d where column == "age""#;
 var d = describe custmers"#
         ))
         .unwrap_err();
+        assert!(err.contains("unknown table 'custmers'"), "{err}");
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn browse_errors_before_starting_a_server() {
+        // Each of these fails while resolving the name, so no URL is printed
+        // and nothing waits for the user.
+        let err = run("browse customers").unwrap_err();
+        assert!(err.contains("no database is open"), "{err}");
+        let err = run("var nums = [1, 2]\nbrowse nums").unwrap_err();
+        assert!(err.contains("not a list of records"), "{err}");
+        let (path, db) = temp_db("browse_bad");
+        let err = run(&format!("open \"{db}\"\nbrowse custmers")).unwrap_err();
         assert!(err.contains("unknown table 'custmers'"), "{err}");
         let _ = std::fs::remove_file(&path);
     }

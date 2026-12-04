@@ -307,7 +307,7 @@ fn for_each_child(expr: &Expr, f: &mut dyn FnMut(&Expr)) {
         Expr::List(items) => items.iter().for_each(&mut *f),
         Expr::Record(fields) => fields.iter().for_each(|(_, e)| f(e)),
         Expr::Unary { expr, .. } => f(expr),
-        Expr::Binary { left, right, .. } => {
+        Expr::Binary { left, right, .. } | Expr::Logical { left, right, .. } => {
             f(left);
             f(right);
         }

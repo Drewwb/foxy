@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use rusqlite::types::{Value as SqlValue, ValueRef};
 use rusqlite::{Connection, OpenFlags, config::DbConfig};
 
-use crate::ast::{BinOp, Expr, Stmt, UnaryOp};
+use crate::ast::{BinOp, Expr, LogicalOp, Stmt, UnaryOp};
 use crate::value::Value;
 
 type Scope = HashMap<String, Value>;
@@ -289,6 +289,25 @@ impl Interpreter {
                         "unary {op:?} is not defined for {other}"
                     ))),
                 }
+            }
+            Expr::Logical { op, left, right } => {
+                let word = match op {
+                    LogicalOp::And => "and",
+                    LogicalOp::Or => "or",
+                };
+                let as_bool = |v: Value, side: &str| match v {
+                    Value::Bool(b) => Ok(b),
+                    other => Err(Signal::Fatal(format!(
+                        "'{word}' needs a bool on the {side}, got {other}"
+                    ))),
+                };
+                let l = as_bool(self.eval_expr(left, scopes)?, "left")?;
+                // Short-circuit: `false and _` is false, `true or _` is true.
+                if (*op == LogicalOp::And && !l) || (*op == LogicalOp::Or && l) {
+                    return Ok(Value::Bool(l));
+                }
+                let r = as_bool(self.eval_expr(right, scopes)?, "right")?;
+                Ok(Value::Bool(r))
             }
             Expr::Binary { op, left, right } => {
                 let l = self.eval_expr(left, scopes)?;
@@ -1695,6 +1714,67 @@ var d = describe custmers"#
         ))
         .unwrap_err();
         assert!(err.contains("unknown table 'custmers'"), "{err}");
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn and_or_follow_truth_tables_and_precedence() {
+        assert_eq!(
+            eval_result("var result = true and false"),
+            Value::Bool(false)
+        );
+        assert_eq!(eval_result("var result = false or true"), Value::Bool(true));
+        // `or` binds looser than `and`: true or (false and false).
+        assert_eq!(
+            eval_result("var result = true or false and false"),
+            Value::Bool(true)
+        );
+        // Comparisons bind tighter than both.
+        assert_eq!(
+            eval_result("var result = 1 < 2 and 3 > 4 or 5 == 5"),
+            Value::Bool(true)
+        );
+        assert_eq!(
+            eval_result("var result = !(1 < 2 and true)"),
+            Value::Bool(false)
+        );
+    }
+
+    #[test]
+    fn and_or_short_circuit() {
+        // The right side would be a runtime error (division by zero) if evaluated.
+        assert_eq!(
+            eval_result("var result = false and 1 / 0 == 1"),
+            Value::Bool(false)
+        );
+        assert_eq!(
+            eval_result("var result = true or 1 / 0 == 1"),
+            Value::Bool(true)
+        );
+    }
+
+    #[test]
+    fn and_or_need_bools() {
+        let err = run("var x = 1 and true").unwrap_err();
+        assert!(err.contains("'and' needs a bool on the left"), "{err}");
+        let err = run("var x = false or \"yes\"").unwrap_err();
+        assert!(err.contains("'or' needs a bool on the right"), "{err}");
+    }
+
+    #[test]
+    fn where_can_combine_conditions() {
+        let (path, db) = temp_db("where_and_or");
+        let src = format!(
+            r#"open "{db}"
+var result = select name from customers where age > 30 or note == "minor" and age < 18"#
+        );
+        assert_eq!(
+            eval_result(&src),
+            Value::List(vec![
+                Value::Record(vec![("name".into(), Value::Str("Ann".into()))]),
+                Value::Record(vec![("name".into(), Value::Str("Bo".into()))]),
+            ])
+        );
         let _ = std::fs::remove_file(&path);
     }
 }

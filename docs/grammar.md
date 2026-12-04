@@ -83,7 +83,9 @@ block           ::= "{" NEWLINE* (statement NEWLINE)* "}"
 Precedence, low to high (matches the spike, extended):
 
 ```ebnf
-expr            ::= try_expr
+expr            ::= or_expr
+or_expr         ::= and_expr ("or" and_expr)*        (* short-circuit; operands must be bool *)
+and_expr        ::= try_expr ("and" try_expr)*       (* binds tighter than "or" *)
 try_expr        ::= comparison "?"?              (* postfix, only valid on Result-typed exprs *)
 comparison      ::= additive (("==" | "!=" | "<" | "<=" | ">" | ">=") additive)*
 additive        ::= multiplicative (("+" | "-") multiplicative)*

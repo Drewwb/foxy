@@ -89,6 +89,13 @@ pub enum Expr {
         left: Box<Expr>,
         right: Box<Expr>,
     },
+    /// `left and right` / `left or right`. Kept apart from `Binary` because
+    /// they short-circuit: the right side runs only if it can change the answer.
+    Logical {
+        op: LogicalOp,
+        left: Box<Expr>,
+        right: Box<Expr>,
+    },
     Call {
         callee: Box<Expr>,
         args: Vec<Expr>,
@@ -140,4 +147,10 @@ pub enum BinOp {
     LtEq,
     Gt,
     GtEq,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum LogicalOp {
+    And,
+    Or,
 }

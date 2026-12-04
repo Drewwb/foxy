@@ -1,4 +1,4 @@
-use crate::ast::{BinOp, Expr, Param, Stmt, TypeExpr, UnaryOp};
+use crate::ast::{BinOp, Expr, LogicalOp, Param, Stmt, TypeExpr, UnaryOp};
 use crate::lexer::Token;
 
 pub struct Parser {
@@ -336,7 +336,37 @@ impl Parser {
     // --- expressions (precedence climbing) ---
 
     fn parse_expr(&mut self) -> ParseResult<Expr> {
-        self.parse_try_expr()
+        self.parse_or()
+    }
+
+    /// `or` binds loosest, then `and`, then comparisons: `a or b and c`
+    /// means `a or (b and c)`. Both are left-associative.
+    fn parse_or(&mut self) -> ParseResult<Expr> {
+        let mut left = self.parse_and()?;
+        while self.check(&Token::Or) {
+            self.advance();
+            let right = self.parse_and()?;
+            left = Expr::Logical {
+                op: LogicalOp::Or,
+                left: Box::new(left),
+                right: Box::new(right),
+            };
+        }
+        Ok(left)
+    }
+
+    fn parse_and(&mut self) -> ParseResult<Expr> {
+        let mut left = self.parse_try_expr()?;
+        while self.check(&Token::And) {
+            self.advance();
+            let right = self.parse_try_expr()?;
+            left = Expr::Logical {
+                op: LogicalOp::And,
+                left: Box::new(left),
+                right: Box::new(right),
+            };
+        }
+        Ok(left)
     }
 
     fn parse_try_expr(&mut self) -> ParseResult<Expr> {

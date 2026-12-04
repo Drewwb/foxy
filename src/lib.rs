@@ -1,6 +1,7 @@
 pub mod ast;
 pub mod browse;
 pub mod check;
+pub mod fmt;
 pub mod grid;
 pub mod histogram;
 pub mod import;

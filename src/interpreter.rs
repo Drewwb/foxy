@@ -44,8 +44,16 @@ pub(crate) struct TableData {
     pub(crate) rowids: Vec<i64>,
 }
 
+/// Maximum nesting of Foxy function calls. Deep (usually runaway) recursion
+/// becomes a Foxy runtime error instead of overflowing the host stack and
+/// aborting the whole process -- which in the REPL would lose the session.
+/// The `foxy` binary runs the interpreter on a thread with a large stack
+/// (see `main.rs`) so this limit is always hit first.
+pub const MAX_CALL_DEPTH: usize = 1000;
+
 pub struct Interpreter {
     functions: HashMap<String, FunctionDef>,
+    call_depth: usize,
     /// The database opened by the most recent `open` statement, if any.
     db: Option<Connection>,
 }
@@ -60,6 +68,7 @@ impl Interpreter {
     pub fn new() -> Self {
         Interpreter {
             functions: HashMap::new(),
+            call_depth: 0,
             db: None,
         }
     }
@@ -167,7 +176,13 @@ impl Interpreter {
                     "cannot assign to undefined variable '{name}'"
                 )))
             }
-            Stmt::FnDecl { .. } => Ok(()), // already hoisted
+            // Top-level `fn`s are hoisted before execution and never reach
+            // here. One that does is nested inside a block; until there's a
+            // decision on how nested functions scope (closures? visibility?),
+            // say so loudly rather than silently dropping the declaration.
+            Stmt::FnDecl { name, .. } => Err(Signal::Fatal(format!(
+                "fn '{name}' is declared inside a block; only top-level fn declarations are supported for now"
+            ))),
             Stmt::If {
                 condition,
                 then_branch,
@@ -292,7 +307,10 @@ impl Interpreter {
             Expr::Unary { op, expr } => {
                 let v = self.eval_expr(expr, scopes)?;
                 match (op, v) {
-                    (UnaryOp::Neg, Value::Int(n)) => Ok(Value::Int(-n)),
+                    (UnaryOp::Neg, Value::Int(n)) => n
+                        .checked_neg()
+                        .map(Value::Int)
+                        .ok_or_else(|| Signal::Fatal("integer overflow".to_string())),
                     (UnaryOp::Neg, Value::Float(n)) => Ok(Value::Float(-n)),
                     (UnaryOp::Not, Value::Bool(b)) => Ok(Value::Bool(!b)),
                     (op, other) => Err(Signal::Fatal(format!(
@@ -627,8 +645,17 @@ impl Interpreter {
             )));
         }
 
+        if self.call_depth >= MAX_CALL_DEPTH {
+            return Err(Signal::Fatal(format!(
+                "maximum call depth ({MAX_CALL_DEPTH}) exceeded in '{name}' -- runaway recursion?"
+            )));
+        }
+
         let mut fn_scopes: ScopeStack = vec![func.params.into_iter().zip(values).collect()];
-        match self.exec_stmts(&func.body, &mut fn_scopes) {
+        self.call_depth += 1;
+        let result = self.exec_stmts(&func.body, &mut fn_scopes);
+        self.call_depth -= 1;
+        match result {
             Ok(()) => Ok(Value::Null),
             Err(Signal::Return(v)) => Ok(v),
             Err(Signal::Propagate(v)) => Ok(Value::Result(Err(Box::new(v)))),
@@ -1029,24 +1056,16 @@ fn eval_binary(op: BinOp, left: Value, right: Value) -> Result<Value, String> {
 
 fn int_binary(op: BinOp, a: i64, b: i64) -> Result<Value, String> {
     use Value::{Bool, Int};
+    // Checked arithmetic throughout: overflow is a Foxy runtime error, never a
+    // Rust panic (debug builds) or a silent wraparound (release builds).
+    let checked = |r: Option<i64>| r.map(Int).ok_or_else(|| "integer overflow".to_string());
     match op {
-        BinOp::Add => Ok(Int(a + b)),
-        BinOp::Sub => Ok(Int(a - b)),
-        BinOp::Mul => Ok(Int(a * b)),
-        BinOp::Div => {
-            if b == 0 {
-                Err("division by zero".to_string())
-            } else {
-                Ok(Int(a / b))
-            }
-        }
-        BinOp::Mod => {
-            if b == 0 {
-                Err("division by zero".to_string())
-            } else {
-                Ok(Int(a % b))
-            }
-        }
+        BinOp::Add => checked(a.checked_add(b)),
+        BinOp::Sub => checked(a.checked_sub(b)),
+        BinOp::Mul => checked(a.checked_mul(b)),
+        BinOp::Div | BinOp::Mod if b == 0 => Err("division by zero".to_string()),
+        BinOp::Div => checked(a.checked_div(b)),
+        BinOp::Mod => checked(a.checked_rem(b)),
         BinOp::Lt => Ok(Bool(a < b)),
         BinOp::LtEq => Ok(Bool(a <= b)),
         BinOp::Gt => Ok(Bool(a > b)),
@@ -1083,9 +1102,24 @@ fn float_binary(op: BinOp, a: f64, b: f64) -> Result<Value, String> {
     }
 }
 
+/// Foxy `==`. Ints and floats compare numerically (`1 == 1.0`), and that
+/// applies inside lists, records and Results too, so `[1] == [1.0]` agrees
+/// with `1 == 1.0`. Records compare field-by-field in order.
 fn values_equal(a: &Value, b: &Value) -> bool {
     match (a, b) {
         (Value::Int(x), Value::Float(y)) | (Value::Float(y), Value::Int(x)) => *x as f64 == *y,
+        (Value::List(xs), Value::List(ys)) => {
+            xs.len() == ys.len() && xs.iter().zip(ys).all(|(x, y)| values_equal(x, y))
+        }
+        (Value::Record(xs), Value::Record(ys)) => {
+            xs.len() == ys.len()
+                && xs
+                    .iter()
+                    .zip(ys)
+                    .all(|((kx, x), (ky, y))| kx == ky && values_equal(x, y))
+        }
+        (Value::Result(Ok(x)), Value::Result(Ok(y)))
+        | (Value::Result(Err(x)), Value::Result(Err(y))) => values_equal(x, y),
         _ => a == b,
     }
 }
@@ -1295,6 +1329,84 @@ var result = read_file("{path_str}")?"#
             Value::Result(Err(_)) => {}
             other => panic!("expected an Err Result, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn integer_overflow_is_a_runtime_error_not_a_panic() {
+        for src in [
+            "var x = 9223372036854775807 + 1",
+            "var x = -9223372036854775807 - 2",
+            "var x = 9223372036854775807 * 2",
+            "var m = -9223372036854775807 - 1\nvar x = -m",
+            "var m = -9223372036854775807 - 1\nvar x = m / -1",
+            "var m = -9223372036854775807 - 1\nvar x = m % -1",
+        ] {
+            let err = run(src).unwrap_err();
+            assert!(err.contains("integer overflow"), "{src}: {err}");
+        }
+    }
+
+    #[test]
+    fn runaway_recursion_is_a_runtime_error_not_a_stack_overflow() {
+        // Real `foxy` runs on a big-stack thread (main.rs); mirror that here,
+        // since the default test-thread stack is smaller than the call-depth
+        // limit needs.
+        let err = std::thread::Builder::new()
+            .stack_size(256 * 1024 * 1024)
+            .spawn(|| run("fn f(n: int) -> int {\n    return f(n + 1)\n}\nf(0)").unwrap_err())
+            .unwrap()
+            .join()
+            .unwrap();
+        assert!(err.contains("maximum call depth"), "{err}");
+    }
+
+    #[test]
+    fn call_depth_resets_after_an_error_so_later_calls_still_work() {
+        let mut interp = Interpreter::new();
+        let mut scopes: ScopeStack = vec![Scope::new()];
+        let program = |src: &str| {
+            Parser::new(Lexer::new(src).tokenize().unwrap())
+                .parse_program()
+                .unwrap()
+        };
+        let boom = program("fn boom(n: int) -> int {\n    return 1 / n\n}\nboom(0)");
+        assert!(interp.run_in_scopes(&boom, &mut scopes).is_err());
+        assert_eq!(interp.call_depth, 0);
+    }
+
+    #[test]
+    fn nested_fn_declaration_is_a_clear_error_not_silently_dropped() {
+        let src = "fn outer() -> int {\n    fn inner() -> int {\n        return 1\n    }\n    return inner()\n}\nouter()";
+        let err = run(src).unwrap_err();
+        assert!(err.contains("only top-level fn"), "{err}");
+    }
+
+    #[test]
+    fn numeric_equality_is_consistent_inside_collections() {
+        assert_eq!(
+            eval_result("var result = [1, 2] == [1.0, 2.0]"),
+            Value::Bool(true)
+        );
+        assert_eq!(
+            eval_result("var result = { a: 1 } == { a: 1.0 }"),
+            Value::Bool(true)
+        );
+        assert_eq!(
+            eval_result("var result = Ok(1) == Ok(1.0)"),
+            Value::Bool(true)
+        );
+        assert_eq!(
+            eval_result("var result = Ok(1) == Err(1)"),
+            Value::Bool(false)
+        );
+        assert_eq!(
+            eval_result("var result = [1] == [1, 2]"),
+            Value::Bool(false)
+        );
+        assert_eq!(
+            eval_result("var result = { a: 1 } == { b: 1 }"),
+            Value::Bool(false)
+        );
     }
 
     #[test]

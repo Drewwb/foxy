@@ -1,12 +1,30 @@
 mod repl;
 
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use foxy::interpreter::Interpreter;
 use foxy::lexer::Lexer;
 use foxy::parser::Parser;
 
+/// Stack size for the thread that runs everything. The tree-walking
+/// interpreter recurses on the host stack, and the platform default (1 MiB
+/// for the Windows main thread) runs out long before
+/// `interpreter::MAX_CALL_DEPTH` is reached. This is address space reserved
+/// up front, not memory committed.
+const INTERPRETER_STACK_BYTES: usize = 256 * 1024 * 1024;
+
 fn main() -> ExitCode {
+    std::thread::Builder::new()
+        .name("foxy".to_string())
+        .stack_size(INTERPRETER_STACK_BYTES)
+        .spawn(real_main)
+        .expect("failed to spawn the interpreter thread")
+        .join()
+        .unwrap_or(ExitCode::FAILURE)
+}
+
+fn real_main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
 
     match args.first().map(String::as_str) {
@@ -71,14 +89,14 @@ fn load_program(path: &str) -> Option<Vec<foxy::ast::Stmt>> {
             return None;
         }
     };
-    let (tokens, lines) = match Lexer::new(&source).tokenize_with_lines() {
+    let (tokens, spans) = match Lexer::new(&source).tokenize_with_spans() {
         Ok(t) => t,
         Err(e) => {
             eprintln!("foxy: lex error: {e}");
             return None;
         }
     };
-    match Parser::with_lines(tokens, lines).parse_program() {
+    match Parser::with_spans(tokens, spans).parse_program() {
         Ok(program) => Some(program),
         Err(e) => {
             eprintln!("foxy: parse error: {e}");
@@ -185,15 +203,15 @@ fn cmd_parse(paths: &[String]) -> ExitCode {
         }
     };
 
-    let tokens = match Lexer::new(&source).tokenize() {
-        Ok(tokens) => tokens,
+    let (tokens, spans) = match Lexer::new(&source).tokenize_with_spans() {
+        Ok(lexed) => lexed,
         Err(e) => {
             eprintln!("foxy: lex error: {e}");
             return ExitCode::FAILURE;
         }
     };
 
-    match Parser::new(tokens).parse_program() {
+    match Parser::with_spans(tokens, spans).parse_program() {
         Ok(stmts) => {
             for stmt in stmts {
                 println!("{stmt:#?}");
@@ -207,15 +225,89 @@ fn cmd_parse(paths: &[String]) -> ExitCode {
     }
 }
 
-fn cmd_fmt(paths: &[String]) -> ExitCode {
-    if paths.is_empty() {
-        println!("foxy fmt: not yet implemented (would format all .foxy files in the project)");
-    } else {
-        for path in paths {
-            println!("foxy fmt: not yet implemented (would format {path})");
+/// `foxy fmt [--check] [path...]`: rewrites `.foxy` files into canonical
+/// form. Paths may be files or directories (searched recursively); no paths
+/// means the current directory. `--check` changes nothing and exits non-zero
+/// if any file isn't already formatted, for CI.
+fn cmd_fmt(args: &[String]) -> ExitCode {
+    let check = args.iter().any(|a| a == "--check");
+    let mut roots: Vec<PathBuf> = args
+        .iter()
+        .filter(|a| *a != "--check")
+        .map(PathBuf::from)
+        .collect();
+    if roots.is_empty() {
+        roots.push(PathBuf::from("."));
+    }
+
+    let mut files = Vec::new();
+    for root in &roots {
+        if root.is_dir() {
+            collect_foxy_files(root, &mut files);
+        } else {
+            files.push(root.clone());
         }
     }
-    ExitCode::SUCCESS
+
+    let mut failed = false;
+    let mut unformatted = 0;
+    for path in &files {
+        let shown = path.display();
+        let source = match std::fs::read_to_string(path) {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("foxy fmt: failed to read {shown}: {e}");
+                failed = true;
+                continue;
+            }
+        };
+        let formatted = match foxy::fmt::format_source(&source) {
+            Ok(f) => f,
+            Err(e) => {
+                eprintln!("foxy fmt: {shown}: {e}");
+                failed = true;
+                continue;
+            }
+        };
+        if formatted == source {
+            continue;
+        }
+        unformatted += 1;
+        if check {
+            println!("would reformat {shown}");
+        } else if let Err(e) = std::fs::write(path, &formatted) {
+            eprintln!("foxy fmt: failed to write {shown}: {e}");
+            failed = true;
+        } else {
+            println!("formatted {shown}");
+        }
+    }
+
+    if failed || (check && unformatted > 0) {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    }
+}
+
+/// Every `.foxy` file under `dir`, skipping hidden directories (`.git`, ...)
+/// and build output (`target`), in a stable order.
+fn collect_foxy_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut paths: Vec<PathBuf> = entries.filter_map(|e| e.ok().map(|e| e.path())).collect();
+    paths.sort();
+    for path in paths {
+        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        if path.is_dir() {
+            if !name.starts_with('.') && name != "target" {
+                collect_foxy_files(&path, out);
+            }
+        } else if path.extension().is_some_and(|e| e == "foxy") {
+            out.push(path);
+        }
+    }
 }
 
 fn print_usage() {
@@ -227,16 +319,17 @@ fn print_usage() {
          \x20   foxy <command> [args]\n\
          \n\
          COMMANDS:\n\
-         \x20   repl             Start the REPL (same as no arguments)\n\
-         \x20   run <path>       Check, then run a Foxy script\n\
-         \x20   check <path>     Check table and column names without running\n\
+         \x20   repl                     Start the REPL (same as no arguments)\n\
+         \x20   run <path>               Check, then run a Foxy script\n\
+         \x20   check <path>             Check table and column names without running\n\
          \x20   import <table.dbf> <database.db> [--encoding cp850]\n\
-         \x20                    Copy a FoxPro/dBASE table into a SQLite database\n\
-         \x20   fmt [path...]    Format Foxy source files (placeholder — not yet implemented)"
+         \x20                            Copy a FoxPro/dBASE table into a SQLite database\n\
+         \x20   fmt [--check] [path...]  Format .foxy files in place (default: current\n\
+         \x20                            directory); --check only reports, for CI"
     );
     #[cfg(debug_assertions)]
     println!(
-        "\x20   lex <path>       [debug] print the token stream for a file\n\
-         \x20   parse <path>     [debug] print the parsed AST for a file"
+        "\x20   lex <path>               [debug] print the token stream for a file\n\
+         \x20   parse <path>             [debug] print the parsed AST for a file"
     );
 }

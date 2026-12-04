@@ -2,14 +2,14 @@
 
 *SQLite's embeddability + FoxPro's data-language fusion + modern tooling.*
 
-**Status:** early days. Milestone 1 (the kernel) is complete. Milestone 2 (the data engine) is complete except type checking of columns: `open "file.db"` opens a SQLite database; `select ... from ... where ...` returns rows as records that can be queried again, indexed, and iterated; `insert`/`update`/`delete` write to tables; `foxy run` checks table and column names before running; the REPL shows results as grids, with `describe` and `histogram()`; and `foxy import` brings in FoxPro `.dbf` tables (see `examples/hello_data.foxy`). There is no static typing or module resolution yet.
+**Status:** pre-alpha. Milestone 1 (the kernel, including `foxy fmt`) is complete. Milestone 2 (the data engine) is complete except type checking of columns: `open "file.db"` opens a SQLite database; `select ... from ... where ...` returns rows as records that can be queried again, indexed, and iterated; `insert`/`update`/`delete` write to tables; `foxy run` checks table and column names before running; the REPL shows results as grids, with `describe` and `histogram()`; and `foxy import` brings in FoxPro `.dbf` tables (see `examples/hello_data.foxy`). `browse` (Milestone 3) opens an editable grid in the browser. There is no static typing or module resolution yet, and the typing spec (a Milestone 0 exit criterion) is still unwritten.
 
 ```
 cargo build
 cargo test
 cargo run                         # starts the REPL
 cargo run -- run examples/fizzbuzz.foxy
-cargo run -- fmt some/file.foxy   # placeholder, not yet implemented
+cargo run -- fmt examples/        # format .foxy files in place (--check to only report)
 ```
 
 ---
@@ -128,19 +128,21 @@ Kept in spirit where noted; the implementations do not survive.
 
 **Exit criteria:** grammar spec v0.1 and typing spec v0.1 merged; toolchain skeleton compiles "hello world."
 
+**Milestone 0 is not complete.** Grammar spec v0.1 is drafted (still marked *awaiting sign-off*), but the **typing spec v0.1 does not exist yet**. It's an exit criterion, the design doc asked for it *before* coding, and Milestone 2's column-type checking is blocked on it. The name-check is also still open.
+
 ### Milestone 1 — The Kernel (Weeks 5–12)
 *"A language exists."*
 
-- [x] Lexer + parser for core grammar. 68 tests total (lexer 18, parser 24, interpreter 21, REPL 5).
+- [x] Lexer + parser for core grammar. Parse errors report `line:col`.
 - [x] Tree-walking interpreter first (fast to build, correct-by-construction); compilation comes later.
 - [x] Core types: numbers (int/float), strings, bools, lists, records. **Dates/times deferred** to Milestone 2.
 - [x] Control flow, functions, error handling (`Result`-style with postfix `?`). **Modules**: `import` parses but resolution is deferred to Den (Milestone 4) — no working module system yet.
 - [x] The **REPL v0** — `foxy` with no arguments (or `foxy repl`) drops in. Multi-line blocks, persistent variables/functions across lines, bare expressions print their value.
-- [x] Canonical formatter (`foxy fmt`) — placeholder command shipped; real formatting comes later.
+- [x] Canonical formatter (`foxy fmt [--check] [path...]`): normalizes spacing, indentation and blank lines, keeps comments, never changes line structure. It refuses unparseable input and verifies that its output parses to the identical program before writing. CI runs `fmt --check` on `examples/`.
 
 **Exit criteria:** FizzBuzz (`examples/fizzbuzz.foxy`) ✓, file I/O (`examples/file_io.foxy`, `read_file`/`write_file` builtins returning `Result`) ✓, REPL is pleasant ✓. "200-line script" not literally exercised yet, but nothing in the language would stop one.
 
-**Milestone 1 is functionally complete.** Known gaps carried forward (all documented in [`docs/grammar.md`](docs/grammar.md)): no module resolution yet (Milestone 4/Den), no `null` in type position, no static type-checking (annotations are currently decorative).
+**Milestone 1 is complete.** Known gaps carried forward (all documented in [`docs/grammar.md`](docs/grammar.md)): no module resolution yet (Milestone 4/Den), no `null` in type position, no static type-checking (annotations are currently decorative), functions can't see top-level variables, `fn` only at top level, `?` only at the end of an expression, and runtime errors carry no line numbers yet.
 
 ### Milestone 2 — The Data Soul (Weeks 13–24)
 *"The reason Foxy exists comes alive."*

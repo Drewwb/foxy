@@ -204,6 +204,16 @@ var adults = select name, age from customers where age >= 18
 - `List<T>` written as a type but list *literals* don't currently infer/check element type — type-checking is out of scope for the parser itself.
 - **Known gap, not yet fixed:** `null` cannot appear in type position (e.g. `Result<null, string>` fails to parse — `null` lexes as the literal keyword, not a type name), so there's no clean way to write "a Result whose success case carries nothing." Worked around in `examples/file_io.foxy` by having the success payload be a real value instead. Needs a decision (a `Unit`/`Null` type name? allow bare `null` as a type?) before it's exercised for real — not deciding it under time pressure just to unblock an example.
 
+## Known semantic gaps (interpreter, found in review)
+
+The grammar accepts all of these. The interpreter's current behavior is a placeholder until there's a decision:
+
+- **Functions can't see top-level variables.** A function body sees only its own parameters and locals. So `var rate = 2` followed by `fn apply(n: int) -> int { return n * rate }` fails with `undefined variable 'rate'`. Top-level *functions* are visible everywhere because they're hoisted. Needs a scoping decision: read-only globals, full lexical scope, or constants only?
+- **`fn` only at top level.** `fn_decl` is a `statement`, so the grammar allows it inside a block, but a nested function now raises a clear runtime error. (It used to be silently ignored, and calling it then failed with `undefined function`.) Real support depends on the scoping decision above: do nested fns capture locals?
+- **`?` only at the end of an expression.** `try_expr ::= comparison "?"?` puts `?` at the lowest precedence, so `var x = f()? + 1` is a parse error. Rust binds `?` as a postfix operator at call precedence, which allows it. Changing that is a grammar change, so it's flagged here rather than made.
+- **Integer overflow** is a runtime error (`integer overflow`), never a panic or a silent wraparound. **Call depth** is capped at 1000 (`maximum call depth` runtime error), so runaway recursion can't crash the process or the REPL session.
+- **Runtime errors carry no line numbers.** Lex and parse errors report `line:col`, but the AST doesn't carry spans yet.
+
 ---
 
 Once this is signed off, the plan is: extend the spike's lexer/parser into `src/` against this grammar, in slices (lexer first with full token coverage + tests, then statement-level parsing, then expressions/`select`/`Result`/`?`), pausing after each for you to look at real output before I continue.

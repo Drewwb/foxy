@@ -1,10 +1,12 @@
 use crate::ast::{BinOp, Expr, LogicalOp, Param, Stmt, TypeExpr, UnaryOp};
-use crate::lexer::Token;
+use crate::lexer::{Span, Token};
 
 pub struct Parser {
     tokens: Vec<Token>,
-    /// Source line of each token (all 0 when built with `new`).
-    lines: Vec<usize>,
+    /// Start position of each token, parallel to `tokens`. Empty when the
+    /// parser was built from bare tokens, in which case errors carry no
+    /// location and queries/writes record line 0.
+    spans: Vec<Span>,
     pos: usize,
 }
 
@@ -12,30 +14,40 @@ pub type ParseResult<T> = Result<T, String>;
 
 impl Parser {
     pub fn new(tokens: Vec<Token>) -> Self {
-        let lines = vec![0; tokens.len()];
         Parser {
             tokens,
-            lines,
+            spans: Vec::new(),
             pos: 0,
         }
     }
 
-    /// A parser that records source lines on queries and writes, from
-    /// `Lexer::tokenize_with_lines`.
-    pub fn with_lines(tokens: Vec<Token>, lines: Vec<usize>) -> Self {
+    /// A parser that knows where each token is: errors are prefixed with
+    /// `line:col`, and queries/writes record their source line for the
+    /// checker. Takes the output of
+    /// [`crate::lexer::Lexer::tokenize_with_spans`].
+    pub fn with_spans(tokens: Vec<Token>, spans: Vec<Span>) -> Self {
+        debug_assert_eq!(tokens.len(), spans.len());
         Parser {
             tokens,
-            lines,
+            spans,
             pos: 0,
         }
     }
 
-    /// Source line of the current token, or 0 if lines weren't given.
+    /// Source line of the current token, or 0 if spans weren't given.
     fn line(&self) -> usize {
-        self.lines.get(self.pos).copied().unwrap_or(0)
+        self.spans.get(self.pos).map_or(0, |s| s.line)
     }
 
     pub fn parse_program(&mut self) -> ParseResult<Vec<Stmt>> {
+        self.parse_program_inner()
+            .map_err(|msg| match self.spans.get(self.pos) {
+                Some(Span { line, col }) => format!("{line}:{col}: {msg}"),
+                None => msg,
+            })
+    }
+
+    fn parse_program_inner(&mut self) -> ParseResult<Vec<Stmt>> {
         let mut stmts = Vec::new();
         self.skip_newlines();
         while !self.check(&Token::Eof) {
@@ -1062,10 +1074,10 @@ mod tests {
     }
 
     #[test]
-    fn with_lines_records_where_queries_and_writes_start() {
+    fn spans_record_where_queries_and_writes_start() {
         let src = "var a = 1\n\nvar r = select name from t\ndelete from t where true";
-        let (tokens, lines) = Lexer::new(src).tokenize_with_lines().unwrap();
-        let stmts = Parser::with_lines(tokens, lines).parse_program().unwrap();
+        let (tokens, spans) = Lexer::new(src).tokenize_with_spans().unwrap();
+        let stmts = Parser::with_spans(tokens, spans).parse_program().unwrap();
         assert!(matches!(
             &stmts[1],
             Stmt::VarDecl {
@@ -1089,10 +1101,10 @@ mod tests {
 
     #[test]
     fn parses_browse_with_its_line() {
-        let (tokens, lines) = Lexer::new("var a = 1\nbrowse customers")
-            .tokenize_with_lines()
+        let (tokens, spans) = Lexer::new("var a = 1\nbrowse customers")
+            .tokenize_with_spans()
             .unwrap();
-        let stmts = Parser::with_lines(tokens, lines).parse_program().unwrap();
+        let stmts = Parser::with_spans(tokens, spans).parse_program().unwrap();
         assert_eq!(
             stmts[1],
             Stmt::Browse {
@@ -1216,6 +1228,18 @@ mod tests {
     fn reports_error_on_unclosed_block() {
         let err = parse_err("fn f() {\n    var x = 1\n");
         assert!(err.contains("RBrace") || err.contains("Eof"));
+    }
+
+    #[test]
+    fn errors_carry_line_and_column_when_spans_are_available() {
+        let (tokens, spans) = Lexer::new("var x = 1\nvar y = (x +\n")
+            .tokenize_with_spans()
+            .unwrap();
+        let err = Parser::with_spans(tokens, spans)
+            .parse_program()
+            .unwrap_err();
+        // Fails on the newline that ends line 2 mid-expression.
+        assert!(err.starts_with("2:13: "), "{err}");
     }
 
     #[test]

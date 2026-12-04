@@ -60,6 +60,10 @@ pub enum Token {
     LBracket,
     RBracket,
 
+    /// A `//` or `/* */` comment, verbatim. Only produced by
+    /// [`Lexer::with_comments`] (for the formatter); the parser never sees one.
+    Comment(String),
+
     Newline,
     Eof,
 }
@@ -77,13 +81,19 @@ impl std::fmt::Display for LexError {
     }
 }
 
+/// Where a token starts in the source, 1-based.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Span {
+    pub line: usize,
+    pub col: usize,
+}
+
 pub struct Lexer {
     chars: Vec<char>,
     pos: usize,
     line: usize,
     col: usize,
-    /// Line where the token being lexed started.
-    tok_line: usize,
+    keep_comments: bool,
 }
 
 type LexResult<T> = Result<T, LexError>;
@@ -95,13 +105,34 @@ impl Lexer {
             pos: 0,
             line: 1,
             col: 1,
-            tok_line: 1,
+            keep_comments: false,
         }
     }
 
-    pub fn tokenize(mut self) -> LexResult<Vec<Token>> {
+    /// A lexer that emits comments as [`Token::Comment`] instead of skipping
+    /// them, so the formatter can put them back.
+    pub fn with_comments(source: &str) -> Self {
+        Lexer {
+            keep_comments: true,
+            ..Lexer::new(source)
+        }
+    }
+
+    pub fn tokenize(self) -> LexResult<Vec<Token>> {
+        self.tokenize_with_spans().map(|(tokens, _)| tokens)
+    }
+
+    /// Like [`Self::tokenize`], plus a parallel vec giving each token's start
+    /// position, so the parser can report `line:col` in its errors.
+    pub fn tokenize_with_spans(mut self) -> LexResult<(Vec<Token>, Vec<Span>)> {
         let mut tokens = Vec::new();
+        let mut spans = Vec::new();
         loop {
+            self.skip_insignificant()?;
+            spans.push(Span {
+                line: self.line,
+                col: self.col,
+            });
             let tok = self.next_token()?;
             let done = tok == Token::Eof;
             tokens.push(tok);
@@ -109,24 +140,7 @@ impl Lexer {
                 break;
             }
         }
-        Ok(tokens)
-    }
-
-    /// Like `tokenize`, plus the line each token starts on, so the parser
-    /// can tell the checker where a query is.
-    pub fn tokenize_with_lines(mut self) -> LexResult<(Vec<Token>, Vec<usize>)> {
-        let mut tokens = Vec::new();
-        let mut lines = Vec::new();
-        loop {
-            let tok = self.next_token()?;
-            let done = tok == Token::Eof;
-            tokens.push(tok);
-            lines.push(self.tok_line);
-            if done {
-                break;
-            }
-        }
-        Ok((tokens, lines))
+        Ok((tokens, spans))
     }
 
     fn peek(&self) -> Option<char> {
@@ -161,7 +175,13 @@ impl Lexer {
 
     fn next_token(&mut self) -> LexResult<Token> {
         self.skip_insignificant()?;
-        self.tok_line = self.line;
+
+        if self.keep_comments
+            && self.peek() == Some('/')
+            && matches!(self.peek_next(), Some('/') | Some('*'))
+        {
+            return self.read_comment();
+        }
 
         let start_line = self.line;
         let start_col = self.col;
@@ -214,6 +234,11 @@ impl Lexer {
                 Some(' ') | Some('\t') | Some('\r') => {
                     self.advance();
                 }
+                Some('/')
+                    if self.keep_comments && matches!(self.peek_next(), Some('/') | Some('*')) =>
+                {
+                    break;
+                }
                 Some('/') if self.peek_next() == Some('/') => {
                     while let Some(c) = self.peek() {
                         if c == '\n' {
@@ -229,6 +254,19 @@ impl Lexer {
             }
         }
         Ok(())
+    }
+
+    fn read_comment(&mut self) -> LexResult<Token> {
+        let start = self.pos;
+        if self.peek_next() == Some('/') {
+            while self.peek().is_some_and(|c| c != '\n') {
+                self.advance();
+            }
+        } else {
+            self.skip_block_comment()?;
+        }
+        let text: String = self.chars[start..self.pos].iter().collect();
+        Ok(Token::Comment(text.trim_end().to_string()))
     }
 
     fn skip_block_comment(&mut self) -> LexResult<()> {
@@ -567,6 +605,26 @@ mod tests {
                 Token::Ident("x".into()),
                 Token::Equals,
                 Token::Int(1),
+                Token::Eof,
+            ]
+        );
+    }
+
+    #[test]
+    fn with_comments_emits_comment_tokens_verbatim() {
+        assert_eq!(
+            Lexer::with_comments("var x = 1 // note\r\n/* a /* b */ c */ x")
+                .tokenize()
+                .unwrap(),
+            vec![
+                Token::Var,
+                Token::Ident("x".into()),
+                Token::Equals,
+                Token::Int(1),
+                Token::Comment("// note".into()),
+                Token::Newline,
+                Token::Comment("/* a /* b */ c */".into()),
+                Token::Ident("x".into()),
                 Token::Eof,
             ]
         );

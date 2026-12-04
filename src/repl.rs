@@ -71,15 +71,15 @@ fn brace_depth(src: &str) -> i32 {
 }
 
 fn run_entry(src: &str, interpreter: &mut Interpreter, scopes: &mut Vec<HashMap<String, Value>>) {
-    let tokens = match Lexer::new(src).tokenize() {
-        Ok(tokens) => tokens,
+    let (tokens, spans) = match Lexer::new(src).tokenize_with_spans() {
+        Ok(lexed) => lexed,
         Err(e) => {
             eprintln!("lex error: {e}");
             return;
         }
     };
 
-    let program = match Parser::new(tokens).parse_program() {
+    let program = match Parser::with_spans(tokens, spans).parse_program() {
         Ok(program) => program,
         Err(e) => {
             eprintln!("parse error: {e}");

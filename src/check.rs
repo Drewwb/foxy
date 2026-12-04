@@ -376,8 +376,8 @@ mod tests {
     }
 
     fn check(src: &str) -> Vec<CheckError> {
-        let (tokens, lines) = Lexer::new(src).tokenize_with_lines().unwrap();
-        let program = Parser::with_lines(tokens, lines).parse_program().unwrap();
+        let (tokens, spans) = Lexer::new(src).tokenize_with_spans().unwrap();
+        let program = Parser::with_spans(tokens, spans).parse_program().unwrap();
         check_program(&program)
     }
 

@@ -2,7 +2,7 @@
 
 *SQLite's embeddability + FoxPro's data-language fusion + modern tooling.*
 
-**Status:** pre-alpha. Milestone 1 (the kernel, including `foxy fmt`) is complete. Milestone 2 (the data engine) is complete except type checking of columns: `open "file.db"` opens a SQLite database; `select ... from ... where ...` returns rows as records that can be queried again, indexed, and iterated; `insert`/`update`/`delete` write to tables; `foxy run` checks table and column names before running; the REPL shows results as grids, with `describe` and `histogram()`; and `foxy import` brings in FoxPro `.dbf` tables (see `examples/hello_data.foxy`). `browse` (Milestone 3) opens an editable grid in the browser. There is no static typing or module resolution yet, and the typing spec (a Milestone 0 exit criterion) is still unwritten.
+**Status:** pre-alpha. Milestone 1 (the kernel, including `foxy fmt`) is complete. Milestone 2 (the data engine) is complete except type checking of columns: `open "file.db"` opens a SQLite database; `select ... from ... where ...` returns rows as records that can be queried again, indexed, and iterated; `insert`/`update`/`delete` write to tables; `foxy run` checks table and column names before running; the REPL shows results as grids, with `describe` and `histogram()`; and `foxy import` brings in FoxPro `.dbf` tables (see `examples/hello_data.foxy`). `browse` (Milestone 3) opens an editable grid in the browser. The typing spec ([`docs/typing.md`](docs/typing.md)) is signed off and being built in slices; until then, type annotations are parsed but not enforced. There is no module resolution yet.
 
 ```
 cargo build
@@ -122,13 +122,13 @@ Kept in spirit where noted; the implementations do not survive.
 - [x] Choose implementation host language — **Rust**, confirmed after a throwaway lexer/parser spike (see `research/spike-rust/`).
 - [x] Choose storage engine for v0 — **SQLite embedded** (bundled via `rusqlite`); revisit custom engine post-1.0.
 - [x] Draft the **core grammar** (EBNF): keywords, expressions, query syntax, module syntax. See [`docs/grammar.md`](docs/grammar.md).
-- [ ] Specify the type system philosophy: gradual typing, schema types, NULL semantics — written down *before* coding.
+- [x] Specify the type system philosophy: gradual typing, schema types, NULL semantics — written down *before* coding. **Typing spec v0.1, signed off Dec 2026:** [`docs/typing.md`](docs/typing.md). Implementation is in progress, in the slices the spec lists.
 - [x] Set up repo, license (MIT), CI, and a `CONTRIBUTING.md`.
 - [ ] Name-check: secure GitHub org, domain, Den registry namespace.
 
 **Exit criteria:** grammar spec v0.1 and typing spec v0.1 merged; toolchain skeleton compiles "hello world."
 
-**Milestone 0 is not complete.** Grammar spec v0.1 is drafted (still marked *awaiting sign-off*), but the **typing spec v0.1 does not exist yet**. It's an exit criterion, the design doc asked for it *before* coding, and Milestone 2's column-type checking is blocked on it. The name-check is also still open.
+**Milestone 0's exit criteria are met:** the grammar spec v0.1 and the typing spec v0.1 are both in the repo. The typing spec was signed off in Dec 2026. The grammar doc's header still says *awaiting sign-off*, though its decisions have since been made and built. Only the name-check is still open.
 
 ### Milestone 1 — The Kernel (Weeks 5–12)
 *"A language exists."*
@@ -142,7 +142,7 @@ Kept in spirit where noted; the implementations do not survive.
 
 **Exit criteria:** FizzBuzz (`examples/fizzbuzz.foxy`) ✓, file I/O (`examples/file_io.foxy`, `read_file`/`write_file` builtins returning `Result`) ✓, REPL is pleasant ✓. "200-line script" not literally exercised yet, but nothing in the language would stop one.
 
-**Milestone 1 is complete.** Known gaps carried forward (all documented in [`docs/grammar.md`](docs/grammar.md)): no module resolution yet (Milestone 4/Den), no `null` in type position, no static type-checking (annotations are currently decorative), functions can't see top-level variables, `fn` only at top level, `?` only at the end of an expression, and runtime errors carry no line numbers yet.
+**Milestone 1 is complete.** Known gaps carried forward (all documented in [`docs/grammar.md`](docs/grammar.md)): no module resolution yet (Milestone 4/Den); annotations are parsed but not yet enforced, and functions can't see top-level variables yet (both being built per [`docs/typing.md`](docs/typing.md)); `fn` only at top level; and runtime errors carry no line numbers yet.
 
 ### Milestone 2 — The Data Soul (Weeks 13–24)
 *"The reason Foxy exists comes alive."*

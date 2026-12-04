@@ -156,7 +156,7 @@ impl Interpreter {
 
     fn exec_stmt(&mut self, stmt: &Stmt, scopes: &mut ScopeStack) -> SigResult<()> {
         match stmt {
-            Stmt::VarDecl { name, value } => {
+            Stmt::VarDecl { name, value, .. } => {
                 let v = self.eval_expr(value, scopes)?;
                 scopes
                     .last_mut()

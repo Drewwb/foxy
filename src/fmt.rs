@@ -79,9 +79,9 @@ fn render(tokens: &[Token]) -> String {
     let mut prev_unary = false;
     let mut depth: usize = 0;
     let mut blank_pending = false;
-    // Between `fn` and the `{` that opens its body every `<`/`>` is a type's
-    // generic brackets; everywhere else they're comparisons.
-    let mut in_signature = false;
+    // Where types are written, `<`/`>` are generic brackets, not comparisons,
+    // and `{` opens a record type, not a block.
+    let mut types = TypeContext::default();
 
     for tok in tokens {
         match tok {
@@ -117,20 +117,18 @@ fn render(tokens: &[Token]) -> String {
                 };
                 line.push_str(&INDENT.repeat(level));
             }
-            Some(p) if needs_space(p, prev_unary, tok, in_signature) => line.push(' '),
+            Some(p) if needs_space(p, prev_unary, tok, types.active()) => line.push(' '),
             Some(_) => {}
         }
 
         line.push_str(&token_text(tok));
 
-        match tok {
-            Token::Fn => in_signature = true,
-            Token::LBrace => {
-                in_signature = false;
-                depth += 1;
-            }
-            Token::RBrace => depth = depth.saturating_sub(1),
-            _ => {}
+        // Record-type braces sit on one line and are never blocks, so only
+        // block braces change the indentation depth.
+        match types.step(prev, tok) {
+            Brace::Type => {}
+            Brace::Open => depth += 1,
+            Brace::Close => depth = depth.saturating_sub(1),
         }
         prev_unary = matches!(tok, Token::Minus) && is_unary_position(prev);
         prev = Some(tok);
@@ -142,6 +140,69 @@ fn render(tokens: &[Token]) -> String {
     let mut out = lines.join("\n");
     out.push('\n');
     out
+}
+
+/// Tracks whether the formatter is inside a type: a `fn` signature (from
+/// `fn` to the `{` that opens its body) or a `var` annotation (from the `:`
+/// after `var NAME` to the `=`), including record types nested in either.
+#[derive(Default)]
+struct TypeContext {
+    in_signature: bool,
+    /// 0: not in a `var`; 1: just saw `var`; 2: saw `var NAME`; 3: in its type.
+    var_stage: u8,
+    /// How many record-type `{` are open.
+    record_depth: usize,
+}
+
+enum Brace {
+    /// Not a brace, or the brace of a record type.
+    Type,
+    Open,
+    Close,
+}
+
+impl TypeContext {
+    fn active(&self) -> bool {
+        self.in_signature || self.var_stage == 3
+    }
+
+    /// Advances past `tok` (`prev` is the token before it on this line) and
+    /// says whether it was a block brace.
+    fn step(&mut self, prev: Option<&Token>, tok: &Token) -> Brace {
+        match (self.var_stage, tok) {
+            (_, Token::Var) => self.var_stage = 1,
+            (1, Token::Ident(_)) => self.var_stage = 2,
+            (2, Token::Colon) => self.var_stage = 3,
+            (3, Token::Equals) => self.var_stage = 0,
+            (3, _) => {}
+            _ => self.var_stage = 0,
+        }
+        match tok {
+            Token::Fn => self.in_signature = true,
+            // A `{` where a type is expected starts a record type.
+            Token::LBrace
+                if self.active()
+                    && matches!(
+                        prev,
+                        Some(Token::Colon | Token::Comma | Token::Lt | Token::Arrow)
+                    ) =>
+            {
+                self.record_depth += 1;
+                return Brace::Type;
+            }
+            Token::RBrace if self.record_depth > 0 => {
+                self.record_depth -= 1;
+                return Brace::Type;
+            }
+            Token::LBrace => {
+                self.in_signature = false;
+                return Brace::Open;
+            }
+            Token::RBrace => return Brace::Close,
+            _ => {}
+        }
+        Brace::Type
+    }
 }
 
 /// A `-` is unary unless it follows something that ends an operand.
@@ -164,7 +225,7 @@ fn is_unary_position(prev: Option<&Token>) -> bool {
     )
 }
 
-fn needs_space(prev: &Token, prev_unary: bool, cur: &Token, in_signature: bool) -> bool {
+fn needs_space(prev: &Token, prev_unary: bool, cur: &Token, in_type: bool) -> bool {
     use Token::*;
     if prev_unary || matches!(prev, Bang | LParen | LBracket | Dot) {
         return false;
@@ -181,7 +242,7 @@ fn needs_space(prev: &Token, prev_unary: bool, cur: &Token, in_signature: bool) 
     if *cur == LBracket && matches!(prev, Ident(_) | RParen | RBracket) {
         return false;
     }
-    if in_signature && (matches!(cur, Lt | Gt) || *prev == Lt) {
+    if in_type && (matches!(cur, Lt | Gt) || *prev == Lt) {
         return false;
     }
     if *prev == LBrace && *cur == RBrace {
@@ -314,6 +375,33 @@ mod tests {
                 "fn f(xs: List < int >) -> Result < List<int> , string > {\nreturn Ok(xs)\n}\nvar b = 1<2"
             ),
             "fn f(xs: List<int>) -> Result<List<int>, string> {\n    return Ok(xs)\n}\nvar b = 1 < 2\n"
+        );
+    }
+
+    #[test]
+    fn formats_type_annotations_everywhere_types_appear() {
+        assert_eq!(
+            fmt(
+                "var total : float=0\nvar best:string ?=null\nvar xs: List < int? > = [ ]\nvar r: Result<null,string> = Ok(null)"
+            ),
+            "var total: float = 0\nvar best: string? = null\nvar xs: List<int?> = []\nvar r: Result<null, string> = Ok(null)\n"
+        );
+    }
+
+    #[test]
+    fn record_types_are_not_blocks() {
+        let src = "fn names(rows: List<{name:string,age:int?}>) -> {count:int} {\nvar e: {} = {}\nreturn {count: 0}\n}\nvar after = 1 < 2";
+        assert_eq!(
+            fmt(src),
+            "fn names(rows: List<{ name: string, age: int? }>) -> { count: int } {\n    var e: {} = {}\n    return { count: 0 }\n}\nvar after = 1 < 2\n"
+        );
+    }
+
+    #[test]
+    fn try_operator_stays_tight_mid_expression() {
+        assert_eq!(
+            fmt("var x = f() ? + 1\ng( f()? .name )"),
+            "var x = f()? + 1\ng(f()?.name)\n"
         );
     }
 

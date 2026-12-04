@@ -78,12 +78,23 @@ impl Parser {
         }
     }
 
+    /// `"var" IDENT (":" type)? "=" expr` (typing spec D3).
     fn parse_var_decl(&mut self) -> ParseResult<Stmt> {
         self.expect(Token::Var)?;
         let name = self.expect_ident()?;
+        let type_expr = if self.check(&Token::Colon) {
+            self.advance();
+            Some(self.parse_type()?)
+        } else {
+            None
+        };
         self.expect(Token::Equals)?;
         let value = self.parse_expr()?;
-        Ok(Stmt::VarDecl { name, value })
+        Ok(Stmt::VarDecl {
+            name,
+            type_expr,
+            value,
+        })
     }
 
     /// Reassignment of an existing binding: `IDENT "=" expr`. Distinct from
@@ -136,32 +147,78 @@ impl Parser {
         })
     }
 
-    /// `IDENT ("<" type ("," type)* ">")?`
+    /// ```text
+    /// type       ::= base_type "?"?
+    /// base_type  ::= (IDENT | "Result" | "null") ("<" type ("," type)* ">")?
+    ///              | "{" (IDENT ":" type ("," IDENT ":" type)*)? "}"
+    /// ```
+    /// `any` is an ordinary name. Which names exist is the checker's job,
+    /// not the parser's.
     fn parse_type(&mut self) -> ParseResult<TypeExpr> {
-        let name = match self.peek().clone() {
-            Token::Ident(name) => {
-                self.advance();
-                name
-            }
-            Token::ResultType => {
-                self.advance();
-                "Result".to_string()
-            }
-            other => return Err(format!("expected type name, found {other:?}")),
-        };
+        let base = if self.check(&Token::LBrace) {
+            self.parse_record_type()?
+        } else {
+            let name = match self.peek().clone() {
+                Token::Ident(name) => {
+                    self.advance();
+                    name
+                }
+                Token::ResultType => {
+                    self.advance();
+                    "Result".to_string()
+                }
+                // `null` is a type as well as a value (typing spec D12).
+                Token::Null => {
+                    self.advance();
+                    "null".to_string()
+                }
+                other => return Err(format!("expected type name, found {other:?}")),
+            };
 
-        let mut args = Vec::new();
-        if self.check(&Token::Lt) {
-            self.advance();
-            args.push(self.parse_type()?);
-            while self.check(&Token::Comma) {
+            let mut args = Vec::new();
+            if self.check(&Token::Lt) {
                 self.advance();
                 args.push(self.parse_type()?);
+                while self.check(&Token::Comma) {
+                    self.advance();
+                    args.push(self.parse_type()?);
+                }
+                self.expect(Token::Gt)?;
             }
-            self.expect(Token::Gt)?;
-        }
+            TypeExpr::Named { name, args }
+        };
 
-        Ok(TypeExpr { name, args })
+        if self.check(&Token::Question) {
+            self.advance();
+            if self.check(&Token::Question) {
+                return Err("a type can only be made nullable once ('T?', not 'T??')".to_string());
+            }
+            return Ok(TypeExpr::Nullable(Box::new(base)));
+        }
+        Ok(base)
+    }
+
+    /// `{ name: string, age: int }` (typing spec D8).
+    fn parse_record_type(&mut self) -> ParseResult<TypeExpr> {
+        self.expect(Token::LBrace)?;
+        let mut fields = Vec::new();
+        if !self.check(&Token::RBrace) {
+            loop {
+                let name = self.expect_ident()?;
+                if fields.iter().any(|(f, _)| *f == name) {
+                    return Err(format!("field '{name}' appears twice in a record type"));
+                }
+                self.expect(Token::Colon)?;
+                fields.push((name, self.parse_type()?));
+                if self.check(&Token::Comma) {
+                    self.advance();
+                } else {
+                    break;
+                }
+            }
+        }
+        self.expect(Token::RBrace)?;
+        Ok(TypeExpr::Record(fields))
     }
 
     fn parse_if_stmt(&mut self) -> ParseResult<Stmt> {
@@ -377,10 +434,10 @@ impl Parser {
     }
 
     fn parse_and(&mut self) -> ParseResult<Expr> {
-        let mut left = self.parse_try_expr()?;
+        let mut left = self.parse_comparison()?;
         while self.check(&Token::And) {
             self.advance();
-            let right = self.parse_try_expr()?;
+            let right = self.parse_comparison()?;
             left = Expr::Logical {
                 op: LogicalOp::And,
                 left: Box::new(left),
@@ -388,16 +445,6 @@ impl Parser {
             };
         }
         Ok(left)
-    }
-
-    fn parse_try_expr(&mut self) -> ParseResult<Expr> {
-        let expr = self.parse_comparison()?;
-        if self.check(&Token::Question) {
-            self.advance();
-            Ok(Expr::Try(Box::new(expr)))
-        } else {
-            Ok(expr)
-        }
     }
 
     fn parse_comparison(&mut self) -> ParseResult<Expr> {
@@ -516,6 +563,12 @@ impl Parser {
                         target: Box::new(expr),
                         index: Box::new(index),
                     };
+                }
+                // Postfix `?` binds like a call (typing spec D11), so
+                // `f()? + 1` and `g(f()?)` both work.
+                Token::Question => {
+                    self.advance();
+                    expr = Expr::Try(Box::new(expr));
                 }
                 _ => break,
             }
@@ -718,10 +771,126 @@ mod tests {
     }
 
     fn simple_type(name: &str) -> TypeExpr {
-        TypeExpr {
+        TypeExpr::named(name)
+    }
+
+    fn generic(name: &str, args: Vec<TypeExpr>) -> TypeExpr {
+        TypeExpr::Named {
             name: name.to_string(),
-            args: vec![],
+            args,
         }
+    }
+
+    fn var_type(src: &str) -> Option<TypeExpr> {
+        match parse(src).into_iter().next() {
+            Some(Stmt::VarDecl { type_expr, .. }) => type_expr,
+            other => panic!("expected a var declaration, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn var_takes_an_optional_type_annotation() {
+        assert_eq!(var_type("var x = 1"), None);
+        assert_eq!(var_type("var total: float = 0"), Some(simple_type("float")));
+        assert_eq!(
+            var_type("var best: string? = null"),
+            Some(TypeExpr::Nullable(Box::new(simple_type("string"))))
+        );
+    }
+
+    #[test]
+    fn parses_null_any_nullable_and_nested_generic_types() {
+        assert_eq!(
+            var_type("var r: Result<null, string> = Ok(null)"),
+            Some(generic(
+                "Result",
+                vec![simple_type("null"), simple_type("string")]
+            ))
+        );
+        assert_eq!(var_type("var a: any = 1"), Some(simple_type("any")));
+        assert_eq!(
+            var_type("var xs: List<int?>? = null"),
+            Some(TypeExpr::Nullable(Box::new(generic(
+                "List",
+                vec![TypeExpr::Nullable(Box::new(simple_type("int")))]
+            ))))
+        );
+    }
+
+    #[test]
+    fn parses_record_types_in_params_returns_and_vars() {
+        let stmts = parse(
+            "fn names(rows: List<{ name: string, age: int? }>) -> { count: int } {\n    return { count: 0 }\n}",
+        );
+        let Stmt::FnDecl {
+            params,
+            return_type,
+            body,
+            ..
+        } = &stmts[0]
+        else {
+            panic!("expected FnDecl");
+        };
+        assert_eq!(
+            params[0].type_expr,
+            generic(
+                "List",
+                vec![TypeExpr::Record(vec![
+                    ("name".into(), simple_type("string")),
+                    (
+                        "age".into(),
+                        TypeExpr::Nullable(Box::new(simple_type("int")))
+                    ),
+                ])]
+            )
+        );
+        assert_eq!(
+            *return_type,
+            Some(TypeExpr::Record(vec![("count".into(), simple_type("int"))]))
+        );
+        // The `{` after the return type is still the body.
+        assert_eq!(body.len(), 1);
+        assert_eq!(var_type("var e: {} = {}"), Some(TypeExpr::Record(vec![])));
+    }
+
+    #[test]
+    fn rejects_malformed_types() {
+        assert!(parse_err("var x: int?? = 1").contains("nullable once"));
+        assert!(parse_err("var r: { a: int, a: string } = { a: 1 }").contains("twice"));
+        assert!(parse_err("var x: = 1").contains("expected type name"));
+    }
+
+    #[test]
+    fn try_operator_binds_like_a_call() {
+        // `f()? + 1` is `(f()?) + 1`, not a parse error.
+        assert_eq!(
+            parse("var x = f()? + 1"),
+            vec![Stmt::VarDecl {
+                name: "x".into(),
+                type_expr: None,
+                value: Expr::Binary {
+                    op: BinOp::Add,
+                    left: Box::new(Expr::Try(Box::new(Expr::Call {
+                        callee: Box::new(Expr::Ident("f".into())),
+                        args: vec![],
+                    }))),
+                    right: Box::new(Expr::Int(1)),
+                },
+            }]
+        );
+        // Inside arguments, and chained with field access.
+        let Stmt::ExprStmt(Expr::Call { args, .. }) = &parse("g(f()?.name)")[0] else {
+            panic!("expected a call");
+        };
+        assert!(matches!(
+            &args[0],
+            Expr::FieldAccess { target, .. } if matches!(**target, Expr::Try(_))
+        ));
+        // Unary minus applies to the unwrapped value: -(f()?).
+        assert!(matches!(
+            &parse("var y = -f()?")[0],
+            Stmt::VarDecl { value: Expr::Unary { expr, .. }, .. } if matches!(**expr, Expr::Try(_))
+        ));
     }
 
     #[test]
@@ -730,6 +899,7 @@ mod tests {
             parse("var age = 30"),
             vec![Stmt::VarDecl {
                 name: "age".into(),
+                type_expr: None,
                 value: Expr::Int(30),
             }]
         );
@@ -742,6 +912,7 @@ mod tests {
             vec![
                 Stmt::VarDecl {
                     name: "total".into(),
+                    type_expr: None,
                     value: Expr::Int(0),
                 },
                 Stmt::Assign {
@@ -774,6 +945,7 @@ mod tests {
             parse("var pi = 3.5"),
             vec![Stmt::VarDecl {
                 name: "pi".into(),
+                type_expr: None,
                 value: Expr::Float(3.5),
             }]
         );
@@ -786,14 +958,17 @@ mod tests {
             vec![
                 Stmt::VarDecl {
                     name: "a".into(),
+                    type_expr: None,
                     value: Expr::Bool(true),
                 },
                 Stmt::VarDecl {
                     name: "b".into(),
+                    type_expr: None,
                     value: Expr::Bool(false),
                 },
                 Stmt::VarDecl {
                     name: "c".into(),
+                    type_expr: None,
                     value: Expr::Null,
                 },
             ]
@@ -806,6 +981,7 @@ mod tests {
             parse("var tags = [1, 2, 3]"),
             vec![Stmt::VarDecl {
                 name: "tags".into(),
+                type_expr: None,
                 value: Expr::List(vec![Expr::Int(1), Expr::Int(2), Expr::Int(3)]),
             }]
         );
@@ -817,6 +993,7 @@ mod tests {
             parse(r#"var p = { name: "Alice", age: 30 }"#),
             vec![Stmt::VarDecl {
                 name: "p".into(),
+                type_expr: None,
                 value: Expr::Record(vec![
                     ("name".into(), Expr::Str("Alice".into())),
                     ("age".into(), Expr::Int(30)),
@@ -832,6 +1009,7 @@ mod tests {
             vec![
                 Stmt::VarDecl {
                     name: "a".into(),
+                    type_expr: None,
                     value: Expr::Unary {
                         op: UnaryOp::Neg,
                         expr: Box::new(Expr::Ident("x".into())),
@@ -839,6 +1017,7 @@ mod tests {
                 },
                 Stmt::VarDecl {
                     name: "b".into(),
+                    type_expr: None,
                     value: Expr::Unary {
                         op: UnaryOp::Not,
                         expr: Box::new(Expr::Ident("ok".into())),
@@ -856,6 +1035,7 @@ mod tests {
             stmts,
             vec![Stmt::VarDecl {
                 name: "x".into(),
+                type_expr: None,
                 value: Expr::Binary {
                     op: BinOp::Add,
                     left: Box::new(Expr::Int(1)),
@@ -877,6 +1057,7 @@ mod tests {
             stmts,
             vec![Stmt::VarDecl {
                 name: "x".into(),
+                type_expr: None,
                 value: Expr::Binary {
                     op: BinOp::Sub,
                     left: Box::new(Expr::Int(10)),
@@ -898,6 +1079,7 @@ mod tests {
             stmts,
             vec![Stmt::VarDecl {
                 name: "x".into(),
+                type_expr: None,
                 value: Expr::Call {
                     callee: Box::new(Expr::FieldAccess {
                         target: Box::new(Expr::Ident("strings".into())),
@@ -946,10 +1128,10 @@ mod tests {
         };
         assert_eq!(
             *return_type,
-            Some(TypeExpr {
-                name: "Result".into(),
-                args: vec![simple_type("string"), simple_type("string")],
-            })
+            Some(generic(
+                "Result",
+                vec![simple_type("string"), simple_type("string")]
+            ))
         );
     }
 
@@ -985,10 +1167,12 @@ mod tests {
                 },
                 then_branch: vec![Stmt::VarDecl {
                     name: "x".into(),
+                    type_expr: None,
                     value: Expr::Int(1),
                 }],
                 else_branch: Some(vec![Stmt::VarDecl {
                     name: "x".into(),
+                    type_expr: None,
                     value: Expr::Int(2),
                 }]),
             }]
@@ -1026,6 +1210,7 @@ mod tests {
                 },
                 body: vec![Stmt::VarDecl {
                     name: "x".into(),
+                    type_expr: None,
                     value: Expr::Int(1),
                 }],
             }]
@@ -1041,6 +1226,7 @@ mod tests {
                 iterable: Expr::Ident("customers".into()),
                 body: vec![Stmt::VarDecl {
                     name: "x".into(),
+                    type_expr: None,
                     value: Expr::Int(1),
                 }],
             }]
@@ -1167,6 +1353,7 @@ mod tests {
             parse("var r = select name from customers"),
             vec![Stmt::VarDecl {
                 name: "r".into(),
+                type_expr: None,
                 value: Expr::Select {
                     columns: vec!["name".into()],
                     table: "customers".into(),
@@ -1180,6 +1367,7 @@ mod tests {
             parse("var r = select name, age from customers where age >= 18"),
             vec![Stmt::VarDecl {
                 name: "r".into(),
+                type_expr: None,
                 value: Expr::Select {
                     columns: vec!["name".into(), "age".into()],
                     table: "customers".into(),
@@ -1201,14 +1389,17 @@ mod tests {
             vec![
                 Stmt::VarDecl {
                     name: "a".into(),
+                    type_expr: None,
                     value: Expr::Ok(Box::new(Expr::Int(1))),
                 },
                 Stmt::VarDecl {
                     name: "b".into(),
+                    type_expr: None,
                     value: Expr::Err(Box::new(Expr::Str("bad".into()))),
                 },
                 Stmt::VarDecl {
                     name: "c".into(),
+                    type_expr: None,
                     value: Expr::Try(Box::new(Expr::Call {
                         callee: Box::new(Expr::Ident("risky".into())),
                         args: vec![],

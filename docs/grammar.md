@@ -27,7 +27,13 @@ Per your call: int/float split, bool, list & record literals. **Dates/times defe
 
 ## Types as written (annotations)
 
-Type annotations appear in `fn` params/return and nowhere else yet (no `var x: int = 5` — inference only for `var`). Built-in type names: `int float string bool` plus `List<T>`, `Result<T, E>` (see below). No user-defined generics in Milestone 1.
+Type annotations appear on `fn` params and returns, and optionally on `var` (`var total: float = 0`; typing spec D3). Without one, a `var`'s type is inferred. Built-in type names: `int float string bool null any`, plus `List<T>` and `Result<T, E>`. `T?` means a `T` or `null`, and `{ name: string, age: int }` is a record type. What the types *mean* is in [`docs/typing.md`](typing.md) (signed off Dec 2026). No user-defined generics or named types.
+
+```ebnf
+type            ::= base_type "?"?                     (* T? = T or null; only one "?" *)
+base_type       ::= (IDENT | "Result" | "null") ("<" type ("," type)* ">")?
+                   | "{" (IDENT ":" type ("," IDENT ":" type)*)? "}"   (* record type *)
+```
 
 ## Statements
 
@@ -49,7 +55,7 @@ statement       ::= var_decl
                    | browse_stmt
                    | expr_stmt
 
-var_decl        ::= "var" IDENT "=" expr
+var_decl        ::= "var" IDENT (":" type)? "=" expr
 
 assign_stmt     ::= IDENT "=" expr   (* reassigns an existing binding; no new one is introduced *)
 
@@ -88,13 +94,14 @@ Precedence, low to high (matches the spike, extended):
 ```ebnf
 expr            ::= or_expr
 or_expr         ::= and_expr ("or" and_expr)*        (* short-circuit; operands must be bool *)
-and_expr        ::= try_expr ("and" try_expr)*       (* binds tighter than "or" *)
-try_expr        ::= comparison "?"?              (* postfix, only valid on Result-typed exprs *)
+and_expr        ::= comparison ("and" comparison)*   (* binds tighter than "or" *)
 comparison      ::= additive (("==" | "!=" | "<" | "<=" | ">" | ">=") additive)*
 additive        ::= multiplicative (("+" | "-") multiplicative)*
 multiplicative  ::= unary (("*" | "/" | "%") unary)*
 unary           ::= ("-" | "!")? call
-call            ::= primary ("(" args? ")" | "." IDENT | "[" expr "]")*   (* [i]: zero-based list index *)
+call            ::= primary ("(" args? ")" | "." IDENT | "[" expr "]" | "?")*
+                    (* [i]: zero-based list index; "?": unwrap a Result (typing spec D11),
+                       so `f()? + 1` is `(f()?) + 1` and `-f()?` is `-(f()?)` *)
 primary         ::= INT | FLOAT | STRING | "true" | "false" | "null"
                    | IDENT
                    | list_lit
@@ -135,7 +142,7 @@ select_expr     ::= "select" IDENT ("," IDENT)* "from" IDENT ("where" expr)?
 
 - `Result<T, E>` is a built-in two-parameter type, not user-defined generics.
 - `Ok(expr)` and `Err(expr)` are constructor calls recognized as primaries (not general function calls — `Ok`/`Err` are reserved).
-- `?` is postfix on any expression; only meaningful where the enclosing function returns `Result<_, E>`. The grammar accepts it anywhere (parser doesn't check types); a later type-checking pass rejects misuse. This keeps the parser's job purely syntactic.
+- `?` is postfix and binds like a call (typing spec D11): `f()? + 1` and `g(f()?)` both work. The grammar accepts it on any expression, since the parser doesn't check types. The checker will reject misuse (typing spec D11): `?` on a non-`Result`, or inside a function whose annotated return type isn't a `Result`. At the top level of a script, an `Err` stops the script with that error. This keeps the parser's job purely syntactic.
 
 Example:
 
@@ -202,15 +209,15 @@ var adults = select name, age from customers where age >= 18
 - `else if` chains via the recursive `if_stmt` in `else`, not a separate `elif` keyword.
 - No exponent operator, no bitwise operators, no ternary — not mentioned in the design doc, kept out until something needs them.
 - `List<T>` written as a type but list *literals* don't currently infer/check element type — type-checking is out of scope for the parser itself.
-- **Known gap, not yet fixed:** `null` cannot appear in type position (e.g. `Result<null, string>` fails to parse — `null` lexes as the literal keyword, not a type name), so there's no clean way to write "a Result whose success case carries nothing." Worked around in `examples/file_io.foxy` by having the success payload be a real value instead. Needs a decision (a `Unit`/`Null` type name? allow bare `null` as a type?) before it's exercised for real — not deciding it under time pressure just to unblock an example.
+- **Resolved (typing spec D12):** `null` can appear in type position, so `Result<null, string>` parses and means "succeeds with nothing or fails with a message". This used to be a parse error.
 
 ## Known semantic gaps (interpreter, found in review)
 
-The grammar accepts all of these. The interpreter's current behavior is a placeholder until there's a decision:
+These are being closed by the typing spec's implementation slices ([`docs/typing.md`](typing.md)). Until then, the interpreter behaves as described:
 
-- **Functions can't see top-level variables.** A function body sees only its own parameters and locals. So `var rate = 2` followed by `fn apply(n: int) -> int { return n * rate }` fails with `undefined variable 'rate'`. Top-level *functions* are visible everywhere because they're hoisted. Needs a scoping decision: read-only globals, full lexical scope, or constants only?
-- **`fn` only at top level.** `fn_decl` is a `statement`, so the grammar allows it inside a block, but a nested function now raises a clear runtime error. (It used to be silently ignored, and calling it then failed with `undefined function`.) Real support depends on the scoping decision above: do nested fns capture locals?
-- **`?` only at the end of an expression.** `try_expr ::= comparison "?"?` puts `?` at the lowest precedence, so `var x = f()? + 1` is a parse error. Rust binds `?` as a postfix operator at call precedence, which allows it. Changing that is a grammar change, so it's flagged here rather than made.
+- **Functions can't see top-level variables yet.** A function body sees only its own parameters and locals, so `var rate = 2` followed by `fn apply(n: int) -> int { return n * rate }` fails with `undefined variable 'rate'`. Top-level *functions* are visible everywhere because they're hoisted. **Decided (typing spec D10):** functions will read and assign top-level variables. That's implementation slice 6.
+- **`fn` only at top level.** `fn_decl` is a `statement`, so the grammar allows it inside a block, but a nested function raises a clear runtime error. (It used to be silently ignored, and calling it then failed with `undefined function`.) **Decided (typing spec D10):** this stays unsupported in v0.1; closures are a separate future decision.
+- **Resolved (typing spec D11):** `?` binds like a call, so `var x = f()? + 1` parses as `(f()?) + 1`. It used to be the loosest operator, which made that a parse error.
 - **Integer overflow** is a runtime error (`integer overflow`), never a panic or a silent wraparound. **Call depth** is capped at 1000 (`maximum call depth` runtime error), so runaway recursion can't crash the process or the REPL session.
 - **Runtime errors carry no line numbers.** Lex and parse errors report `line:col`, but the AST doesn't carry spans yet.
 

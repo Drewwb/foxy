@@ -2,6 +2,8 @@
 pub enum Stmt {
     VarDecl {
         name: String,
+        /// `var x: T = ...`; `None` means the type is inferred (typing spec D2, D3).
+        type_expr: Option<TypeExpr>,
         value: Expr,
     },
     Assign {
@@ -68,12 +70,26 @@ pub struct Param {
     pub type_expr: TypeExpr,
 }
 
-/// A type as written in source: a name plus optional generic arguments,
-/// e.g. `int`, `List<int>`, `Result<string, string>`.
+/// A type as written in source (docs/typing.md).
 #[derive(Debug, Clone, PartialEq)]
-pub struct TypeExpr {
-    pub name: String,
-    pub args: Vec<TypeExpr>,
+pub enum TypeExpr {
+    /// A name plus optional generic arguments: `int`, `any`, `null`,
+    /// `List<int>`, `Result<string, string>`.
+    Named { name: String, args: Vec<TypeExpr> },
+    /// A structural record type, `{ name: string, age: int }` (typing spec D8).
+    Record(Vec<(String, TypeExpr)>),
+    /// `T?`: a `T` or `null` (typing spec D6).
+    Nullable(Box<TypeExpr>),
+}
+
+impl TypeExpr {
+    /// A type with no generic arguments, such as `int`.
+    pub fn named(name: &str) -> Self {
+        TypeExpr::Named {
+            name: name.to_string(),
+            args: Vec::new(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]

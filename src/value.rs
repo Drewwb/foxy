@@ -49,8 +49,8 @@ impl Value {
             Value::Str(_) => "string",
             Value::Bool(_) => "bool",
             Value::Null => "null",
-            Value::List(_) => "list",
-            Value::Record(_) => "record",
+            Value::List(_) => "List<...>",
+            Value::Record(_) => "{...}",
             Value::Result(_) => "Result",
         }
     }

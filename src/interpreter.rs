@@ -3,17 +3,96 @@ use std::collections::HashMap;
 use rusqlite::types::{Value as SqlValue, ValueRef};
 use rusqlite::{Connection, OpenFlags, config::DbConfig};
 
-use crate::ast::{BinOp, Expr, LogicalOp, Stmt, UnaryOp};
+use crate::ast::{BinOp, Expr, LogicalOp, Param, Stmt, TypeExpr, UnaryOp};
 use crate::browse::{self, Grid};
+use crate::types::{self, TypeError};
 use crate::value::Value;
 
-type Scope = HashMap<String, Value>;
+/// One level of variables, plus the declared type of any that were
+/// annotated (`var x: T = ...` or a typed parameter), so reassigning them is
+/// checked and converted like the declaration was (typing spec D4, D5).
+#[derive(Debug, Clone, Default)]
+pub struct Scope {
+    values: HashMap<String, Value>,
+    declared: HashMap<String, TypeExpr>,
+}
+
+impl Scope {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn get(&self, name: &str) -> Option<&Value> {
+        self.values.get(name)
+    }
+
+    /// Binds `name`, replacing any earlier binding in this scope along with
+    /// its declared type.
+    fn declare(&mut self, name: String, value: Value, ty: Option<TypeExpr>) {
+        match ty {
+            Some(ty) => self.declared.insert(name.clone(), ty),
+            None => self.declared.remove(&name),
+        };
+        self.values.insert(name, value);
+    }
+}
+
+impl FromIterator<(String, Value)> for Scope {
+    fn from_iter<I: IntoIterator<Item = (String, Value)>>(iter: I) -> Self {
+        Scope {
+            values: iter.into_iter().collect(),
+            declared: HashMap::new(),
+        }
+    }
+}
+
 type ScopeStack = Vec<Scope>;
 
 #[derive(Debug, Clone, PartialEq)]
 struct FunctionDef {
-    params: Vec<String>,
+    params: Vec<Param>,
+    return_type: Option<TypeExpr>,
     body: Vec<Stmt>,
+}
+
+impl FunctionDef {
+    /// The name and definition of a `fn` declaration, or `None` for any
+    /// other statement.
+    fn from_decl(stmt: &Stmt) -> Option<(String, FunctionDef)> {
+        let Stmt::FnDecl {
+            name,
+            params,
+            return_type,
+            body,
+        } = stmt
+        else {
+            return None;
+        };
+        Some((
+            name.clone(),
+            FunctionDef {
+                params: params.clone(),
+                return_type: return_type.clone(),
+                body: body.clone(),
+            },
+        ))
+    }
+}
+
+/// Checks a value crossing an annotation (typing spec D4), converting an
+/// `int` to a `float` where one is expected (D5). `place` names the
+/// boundary for the error message, e.g. "d(): argument 'n'".
+fn cross(ty: &TypeExpr, value: Value, place: impl FnOnce() -> String) -> SigResult<Value> {
+    types::conform(ty, value).map_err(|rejected| {
+        Signal::Fatal(match rejected.error {
+            TypeError::BadType(why) => format!("{}: bad type annotation: {why}", place()),
+            TypeError::Mismatch => format!(
+                "{} expects {ty}, got {}",
+                place(),
+                types::describe(&rejected.value)
+            ),
+        })
+    })
 }
 
 /// Unwinding signal threaded through statement/expression evaluation.
@@ -78,7 +157,7 @@ impl Interpreter {
     /// remaining top-level statements in order, as if they were the body of
     /// an implicit `main`. This is what `foxy run` uses.
     pub fn run_program(&mut self, program: &[Stmt]) -> Result<(), String> {
-        let mut scopes: Vec<HashMap<String, Value>> = vec![HashMap::new()];
+        let mut scopes: Vec<Scope> = vec![Scope::new()];
         self.run_in_scopes(program, &mut scopes)
     }
 
@@ -88,22 +167,10 @@ impl Interpreter {
     pub fn run_in_scopes(
         &mut self,
         program: &[Stmt],
-        scopes: &mut Vec<HashMap<String, Value>>,
+        scopes: &mut Vec<Scope>,
     ) -> Result<(), String> {
-        for stmt in program {
-            if let Stmt::FnDecl {
-                name, params, body, ..
-            } = stmt
-            {
-                self.functions.insert(
-                    name.clone(),
-                    FunctionDef {
-                        params: params.iter().map(|p| p.name.clone()).collect(),
-                        body: body.clone(),
-                    },
-                );
-            }
-        }
+        self.functions
+            .extend(program.iter().filter_map(FunctionDef::from_decl));
 
         for stmt in program {
             if matches!(stmt, Stmt::FnDecl { .. }) {
@@ -128,7 +195,7 @@ impl Interpreter {
     pub fn eval_repl_expr(
         &mut self,
         expr: &Expr,
-        scopes: &mut Vec<HashMap<String, Value>>,
+        scopes: &mut Vec<Scope>,
     ) -> Result<Value, String> {
         match self.eval_expr(expr, scopes) {
             Ok(v) => Ok(v),
@@ -156,25 +223,42 @@ impl Interpreter {
 
     fn exec_stmt(&mut self, stmt: &Stmt, scopes: &mut ScopeStack) -> SigResult<()> {
         match stmt {
-            Stmt::VarDecl { name, value, .. } => {
-                let v = self.eval_expr(value, scopes)?;
+            Stmt::VarDecl {
+                name,
+                type_expr,
+                value,
+            } => {
+                let mut v = self.eval_expr(value, scopes)?;
+                // A declaration is a boundary too: `var total: float = 0`
+                // must hold a float, so later arithmetic is float arithmetic.
+                if let Some(ty) = type_expr {
+                    v = cross(ty, v, || format!("var '{name}'"))?;
+                }
                 scopes
                     .last_mut()
                     .expect("scope stack is never empty")
-                    .insert(name.clone(), v);
+                    .declare(name.clone(), v, type_expr.clone());
                 Ok(())
             }
             Stmt::Assign { name, value } => {
                 let v = self.eval_expr(value, scopes)?;
-                for scope in scopes.iter_mut().rev() {
-                    if let Some(slot) = scope.get_mut(name) {
-                        *slot = v;
-                        return Ok(());
-                    }
-                }
-                Err(Signal::Fatal(format!(
-                    "cannot assign to undefined variable '{name}'"
-                )))
+                let Some(scope) = scopes
+                    .iter_mut()
+                    .rev()
+                    .find(|s| s.values.contains_key(name))
+                else {
+                    return Err(Signal::Fatal(format!(
+                        "cannot assign to undefined variable '{name}'"
+                    )));
+                };
+                // A declared variable keeps its type: `total = 5` stores 5.0
+                // into a `var total: float`, and `total = "x"` is an error.
+                let v = match scope.declared.get(name) {
+                    Some(ty) => cross(ty, v, || format!("assignment to '{name}'"))?,
+                    None => v,
+                };
+                scope.values.insert(name.clone(), v);
+                Ok(())
             }
             // Top-level `fn`s are hoisted before execution and never reach
             // here. One that does is nested inside a block; until there's a
@@ -217,7 +301,7 @@ impl Interpreter {
                     }
                 };
                 for item in items {
-                    scopes.push(Scope::from([(var_name.clone(), item)]));
+                    scopes.push(Scope::from_iter([(var_name.clone(), item)]));
                     let result = self.exec_stmts(body, scopes);
                     scopes.pop();
                     result?;
@@ -314,7 +398,12 @@ impl Interpreter {
                     (UnaryOp::Neg, Value::Float(n)) => Ok(Value::Float(-n)),
                     (UnaryOp::Not, Value::Bool(b)) => Ok(Value::Bool(!b)),
                     (op, other) => Err(Signal::Fatal(format!(
-                        "unary {op:?} is not defined for {other}"
+                        "unary '{}' is not defined for {}",
+                        match op {
+                            UnaryOp::Neg => "-",
+                            UnaryOp::Not => "!",
+                        },
+                        types::describe(&other)
                     ))),
                 }
             }
@@ -651,15 +740,27 @@ impl Interpreter {
             )));
         }
 
-        let mut fn_scopes: ScopeStack = vec![func.params.into_iter().zip(values).collect()];
+        let mut locals = Scope::new();
+        for (param, value) in func.params.iter().zip(values) {
+            let value = cross(&param.type_expr, value, || {
+                format!("{name}(): argument '{}'", param.name)
+            })?;
+            locals.declare(param.name.clone(), value, Some(param.type_expr.clone()));
+        }
+
+        let mut fn_scopes: ScopeStack = vec![locals];
         self.call_depth += 1;
         let result = self.exec_stmts(&func.body, &mut fn_scopes);
         self.call_depth -= 1;
-        match result {
-            Ok(()) => Ok(Value::Null),
-            Err(Signal::Return(v)) => Ok(v),
-            Err(Signal::Propagate(v)) => Ok(Value::Result(Err(Box::new(v)))),
-            Err(Signal::Fatal(msg)) => Err(Signal::Fatal(msg)),
+        let returned = match result {
+            Ok(()) => Value::Null,
+            Err(Signal::Return(v)) => v,
+            Err(Signal::Propagate(v)) => Value::Result(Err(Box::new(v))),
+            Err(Signal::Fatal(msg)) => return Err(Signal::Fatal(msg)),
+        };
+        match &func.return_type {
+            Some(ty) => cross(ty, returned, || format!("{name}(): return value")),
+            None => Ok(returned),
         }
     }
 }
@@ -1043,6 +1144,18 @@ fn eval_binary(op: BinOp, left: Value, right: Value) -> Result<Value, String> {
         _ => {}
     }
 
+    // Strings are ordered by code point (typing spec D13), so `where name < "M"`
+    // works. Rust compares `str` byte-wise, which for UTF-8 is the same order.
+    if let (Str(a), Str(b)) = (&left, &right) {
+        match op {
+            BinOp::Lt => return Ok(Bool(a < b)),
+            BinOp::LtEq => return Ok(Bool(a <= b)),
+            BinOp::Gt => return Ok(Bool(a > b)),
+            BinOp::GtEq => return Ok(Bool(a >= b)),
+            _ => {}
+        }
+    }
+
     // Int op Int stays Int; any Float operand promotes the whole expression
     // to Float. Anything else (strings, bools, ...) is a type error here.
     match (left, right) {
@@ -1050,7 +1163,29 @@ fn eval_binary(op: BinOp, left: Value, right: Value) -> Result<Value, String> {
         (Int(a), Float(b)) => float_binary(op, a as f64, b),
         (Float(a), Int(b)) => float_binary(op, a, b as f64),
         (Float(a), Float(b)) => float_binary(op, a, b),
-        (l, r) => Err(format!("{op:?} is not defined for {l} and {r}")),
+        (l, r) => Err(format!(
+            "'{}' is not defined for {} and {}",
+            binop_symbol(op),
+            types::describe(&l),
+            types::describe(&r)
+        )),
+    }
+}
+
+/// An operator as written in source, for error messages.
+fn binop_symbol(op: BinOp) -> &'static str {
+    match op {
+        BinOp::Add => "+",
+        BinOp::Sub => "-",
+        BinOp::Mul => "*",
+        BinOp::Div => "/",
+        BinOp::Mod => "%",
+        BinOp::Eq => "==",
+        BinOp::NotEq => "!=",
+        BinOp::Lt => "<",
+        BinOp::LtEq => "<=",
+        BinOp::Gt => ">",
+        BinOp::GtEq => ">=",
     }
 }
 
@@ -1148,20 +1283,9 @@ mod tests {
             .expect("parse should succeed");
 
         let mut interp = Interpreter::new();
-        for stmt in &program {
-            if let Stmt::FnDecl {
-                name, params, body, ..
-            } = stmt
-            {
-                interp.functions.insert(
-                    name.clone(),
-                    FunctionDef {
-                        params: params.iter().map(|p| p.name.clone()).collect(),
-                        body: body.clone(),
-                    },
-                );
-            }
-        }
+        interp
+            .functions
+            .extend(program.iter().filter_map(FunctionDef::from_decl));
         let mut scopes: ScopeStack = vec![Scope::new()];
         for stmt in &program {
             if matches!(stmt, Stmt::FnDecl { .. }) {
@@ -1407,6 +1531,137 @@ var result = read_file("{path_str}")?"#
             eval_result("var result = { a: 1 } == { b: 1 }"),
             Value::Bool(false)
         );
+    }
+
+    #[test]
+    fn arguments_are_checked_against_parameter_types() {
+        let err = run("fn d(n: int) -> int {\n    return n\n}\nd(\"hello\")").unwrap_err();
+        assert_eq!(err, "d(): argument 'n' expects int, got string");
+        let err = run("fn first(r: { name: string }) {\n    print(r.name)\n}\nfirst({ age: 3 })")
+            .unwrap_err();
+        assert_eq!(
+            err,
+            "first(): argument 'r' expects { name: string }, got { age }"
+        );
+        // `any` and unannotated returns accept anything.
+        assert!(run("fn id(x: any) {\n    return x\n}\nid([1])\nid(null)").is_ok());
+    }
+
+    #[test]
+    fn return_values_are_checked_against_the_return_type() {
+        let err = run("fn d(n: int) -> string {\n    return n\n}\nd(1)").unwrap_err();
+        assert_eq!(err, "d(): return value expects string, got int");
+        // Falling off the end returns null, which an `int` doesn't allow.
+        let err = run("fn d() -> int {\n    var x = 1\n}\nd()").unwrap_err();
+        assert_eq!(err, "d(): return value expects int, got null");
+        assert!(run("fn d() -> int? {\n    var x = 1\n}\nd()").is_ok());
+        // `?` in a function that doesn't return a Result hands back an Err,
+        // which the annotation rejects.
+        let err =
+            run("fn d() -> int {\n    var x = Err(\"no\")?\n    return 1\n}\nd()").unwrap_err();
+        assert_eq!(err, "d(): return value expects int, got Result");
+    }
+
+    #[test]
+    fn int_widens_to_float_across_boundaries_and_becomes_a_float() {
+        // Without the conversion, `x / 2` would be integer division: 1.
+        let src = "fn half(x: float) -> float {\n    return x / 2\n}\nvar result = half(3)";
+        assert_eq!(eval_result(src), Value::Float(1.5));
+        let src = "fn one() -> float {\n    return 1\n}\nvar result = one()";
+        assert_eq!(eval_result(src), Value::Float(1.0));
+        assert_eq!(eval_result("var result: float = 0"), Value::Float(0.0));
+    }
+
+    #[test]
+    fn var_annotations_are_checked_when_declared() {
+        assert_eq!(
+            run("var name: string = 42").unwrap_err(),
+            "var 'name' expects string, got int"
+        );
+        assert_eq!(eval_result("var result: string? = null"), Value::Null);
+        assert_eq!(
+            eval_result("var result: Result<null, string> = Ok(null)"),
+            Value::Result(Ok(Box::new(Value::Null)))
+        );
+    }
+
+    #[test]
+    fn declared_variables_keep_their_type_when_reassigned() {
+        // `total = 5` into a `float` stores 5.0, so `/` stays float division.
+        assert_eq!(
+            eval_result("var total: float = 0\ntotal = 5\nvar result = total / 2"),
+            Value::Float(2.5)
+        );
+        assert_eq!(
+            run("var name: string = \"a\"\nname = 1").unwrap_err(),
+            "assignment to 'name' expects string, got int"
+        );
+        // Typed parameters are declared too.
+        let src = "fn f(x: float) -> float {\n    x = 3\n    return x / 2\n}\nvar result = f(1.0)";
+        assert_eq!(eval_result(src), Value::Float(1.5));
+        // Unannotated variables are unconstrained at runtime (the static
+        // checker handles inferred types, typing spec D2).
+        assert_eq!(
+            eval_result("var result = 1\nresult = \"now a string\""),
+            Value::Str("now a string".into())
+        );
+        // Redeclaring without a type drops the old declared type.
+        assert_eq!(
+            eval_result("var result: int = 1\nvar result = \"x\"\nresult = true"),
+            Value::Bool(true)
+        );
+    }
+
+    #[test]
+    fn malformed_annotations_are_reported_at_the_boundary() {
+        assert_eq!(
+            run("fn d(n: strng) {\n    print(n)\n}\nd(1)").unwrap_err(),
+            "d(): argument 'n': bad type annotation: unknown type 'strng'"
+        );
+        assert_eq!(
+            run("var xs: List<int, int> = []").unwrap_err(),
+            "var 'xs': bad type annotation: 'List' takes 1 type argument, got 2"
+        );
+    }
+
+    #[test]
+    fn strings_are_ordered_by_code_point() {
+        assert_eq!(
+            eval_result(r#"var result = "apple" < "banana""#),
+            Value::Bool(true)
+        );
+        assert_eq!(eval_result(r#"var result = "b" >= "b""#), Value::Bool(true));
+        // Code-point order: uppercase sorts before lowercase.
+        assert_eq!(
+            eval_result(r#"var result = "Zed" < "apple""#),
+            Value::Bool(true)
+        );
+        let src = "var rows = [{ name: \"Ann\" }, { name: \"Zoe\" }]\nvar result = select name from rows where name < \"M\"";
+        assert_eq!(
+            eval_result(src),
+            Value::List(vec![Value::Record(vec![(
+                "name".into(),
+                Value::Str("Ann".into())
+            )])])
+        );
+    }
+
+    #[test]
+    fn operator_errors_name_the_operator_and_the_types() {
+        assert_eq!(
+            run(r#"var x = "a" < 1"#).unwrap_err(),
+            "'<' is not defined for string and int"
+        );
+        assert_eq!(
+            run("var x = null + 1").unwrap_err(),
+            "'+' is not defined for null and int"
+        );
+        assert_eq!(
+            run(r#"var x = -"a""#).unwrap_err(),
+            "unary '-' is not defined for string"
+        );
+        // Bools still aren't ordered.
+        assert!(run("var x = true < false").is_err());
     }
 
     #[test]
@@ -1796,8 +2051,10 @@ delete from customers where age < 18"#
             )
             .unwrap();
         // Row 1 gets a valid name; row 2 gets null, which violates NOT NULL.
+        // (`string?`, so the null gets past the function's own return check
+        // and it's SQLite's NOT NULL that fails, mid-update.)
         let err = run(&format!(
-            r#"fn new_name(a: int) -> string {{
+            r#"fn new_name(a: int) -> string? {{
     if a == 1 {{
         return "Changed"
     }}

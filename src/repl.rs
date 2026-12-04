@@ -1,10 +1,9 @@
-use std::collections::HashMap;
 use std::io::{self, Write};
 
 use foxy::ast::Stmt;
 use foxy::grid::render_for_repl;
 use foxy::input;
-use foxy::interpreter::Interpreter;
+use foxy::interpreter::{Interpreter, Scope};
 use foxy::lexer::{Lexer, Token};
 use foxy::parser::Parser;
 use foxy::value::Value;
@@ -16,7 +15,7 @@ pub fn run() {
     println!("Foxy REPL v0 — type :help for commands, :quit to exit.");
 
     let mut interpreter = Interpreter::new();
-    let mut scopes: Vec<HashMap<String, Value>> = vec![HashMap::new()];
+    let mut scopes: Vec<Scope> = vec![Scope::new()];
 
     'entries: loop {
         let mut buffer = String::new();
@@ -70,7 +69,7 @@ fn brace_depth(src: &str) -> i32 {
     }
 }
 
-fn run_entry(src: &str, interpreter: &mut Interpreter, scopes: &mut Vec<HashMap<String, Value>>) {
+fn run_entry(src: &str, interpreter: &mut Interpreter, scopes: &mut Vec<Scope>) {
     let (tokens, spans) = match Lexer::new(src).tokenize_with_spans() {
         Ok(lexed) => lexed,
         Err(e) => {

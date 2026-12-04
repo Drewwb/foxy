@@ -230,7 +230,13 @@ Any operand of type `T?` must be narrowed first (D6), except for `==` and `!=`.
 In slices, pausing after each one so you can try it:
 
 1. **Types in the syntax:** `T?`, `null`, record types, and `any` in type position; `var x: T = ...`; and `?` precedence (D3, D8, D11, D12). Parser and formatter only, no behaviour change. **Done (Dec 2026).** Annotations are parsed but not yet enforced; that starts in slice 2.
-2. **Runtime boundary checks (D4)** and string ordering (D13). Small and immediately useful.
+2. **Runtime boundary checks (D4)** and string ordering (D13). Small and immediately useful. **Done (Dec 2026)**, with these details settled while building it:
+   - **What counts as a boundary:** function arguments and return values (D4), plus `var x: T = ...`, and reassigning a variable or parameter that has a declared type. Without that, `var total: float = 0` then `total = 5` would store an `int`, and `total / 2` would silently become integer division, contradicting D5.
+   - **Conversion:** an `int` crossing into a `float` becomes a float (D5).
+   - **Unannotated variables** aren't checked at runtime. Their inferred type (D2) is the static checker's job.
+   - **Bad annotations:** an unknown type name (`strng`) or a wrong number of type arguments (`List<int, int>`) is an error when a value crosses that annotation, even a `null` into `strng?`.
+   - **Messages:** `d(): argument 'n' expects int, got string`, `d(): return value expects int, got null`, `var 'x' expects ...`, `assignment to 'x' expects ...`. Operator errors name the operator and the types, as in `'<' is not defined for string and int`.
+   - **Runtime type names (D14):** lists and records are described as `List<...>` and `{...}`. In errors, a record shows its fields, as in `{ name, age }`.
 3. **Static checker core:** a type for every expression, `var` inference, calls and returns, operators, and equality mismatches (D1, D2, D5, D9, D13). Built into `check.rs`, so `foxy check` and `foxy run` report it with line numbers.
 4. **Schema types (D7):** column types and nullability from SQLite, plus `select` result types, `insert`/`update` value checks, and the `foxy import` INTEGER/REAL change. **This finishes Milestone 2.**
 5. **Null narrowing (D6)** in `if`, `while`, `and`, and `where`.

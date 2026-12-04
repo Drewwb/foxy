@@ -14,3 +14,6 @@ for c in select name, balance from customers where city == "Olympia" {
 var adults_everywhere = select name, age, city from customers where age >= 18
 var olympians = select name from adults_everywhere where city == "Olympia"
 print(olympians)
+
+// Quick look at a column's distribution.
+print(histogram(select city from customers, "city"))

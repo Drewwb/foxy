@@ -2,7 +2,7 @@
 
 *SQLite's embeddability + FoxPro's data-language fusion + modern tooling.*
 
-**Status:** early days. Milestone 1 (the kernel) is functionally complete: lexer, parser, tree-walking interpreter, and REPL. Milestone 2 has started: `open "file.db"` opens a SQLite database and `select ... from ... where ...` returns rows as records, a result can be queried again (see `examples/hello_data.foxy`), `insert`/`update`/`delete` write to tables, and `foxy import` brings in FoxPro `.dbf` tables. There is no dedicated cursor type, static typing, or module resolution yet.
+**Status:** early days. Milestone 1 (the kernel) is complete. Milestone 2 (the data engine) is complete except type checking of columns: `open "file.db"` opens a SQLite database; `select ... from ... where ...` returns rows as records that can be queried again, indexed, and iterated; `insert`/`update`/`delete` write to tables; `foxy run` checks table and column names before running; the REPL shows results as grids, with `describe` and `histogram()`; and `foxy import` brings in FoxPro `.dbf` tables (see `examples/hello_data.foxy`). There is no static typing or module resolution yet.
 
 ```
 cargo build
@@ -146,17 +146,17 @@ Kept in spirit where noted; the implementations do not survive.
 *"The reason Foxy exists comes alive."*
 
 - [x] Embed SQLite; design the Foxy-to-storage mapping. `open "file.db"` opens a database; `select` returns a list of records (SQLite integer/real/text/NULL → `int`/`float`/`string`/`null`); `where` is evaluated by the interpreter per row. Decisions recorded in [`docs/grammar.md`](docs/grammar.md).
-- [ ] Native table syntax: `open table customers`, `select ... into cursor`, insert/update/delete as language statements. *Partly done:* `open "file.db"` (whole database, chosen over `open table`) and insert/update/delete:
+- [x] Native table syntax — *design changed (Drew, Dec 2026):* `open "file.db"` opens a whole database instead of `open table`, and results are queried directly as variables instead of `select ... into cursor`. insert/update/delete are language statements:
   ```
   insert into customers { name: "Fay", age: 40 }
   update customers set age = age + 1 where name == "Bo"
   delete from customers where age < 18
   ```
   `update` and `delete` require `where` (`where true` means every row), and all of a statement's changes apply in one transaction. `into cursor` was replaced by querying variables directly.
-- [ ] **Cursors as first-class values:** re-queryable, indexable, iterable, passable to functions. *Mostly done:* any variable holding a list of records can follow `from` (query a query), and results are ordinary lists, so they iterate, pass to functions, and index (`rows[0].name`, zero-based; out of range is an error). Not yet: a dedicated cursor type.
+- [x] **Cursors as first-class values** — *design changed (Drew, Dec 2026):* a query result is an ordinary list of records rather than a separate cursor type, and that covers the goals: re-queryable (`select ... from adults`), indexable (`rows[0].name`), iterable, passable to functions, and describable.
 - [ ] Schema types: compiler/interpreter validates column names and types against known schemas. *Names done:* `foxy run` first checks every table and column name in queries and writes (selected columns, `insert` record fields, `set` columns, and names in `where`/`set`) against the database the script opens, and runs nothing if one is wrong; `foxy check` does the check alone. Column *types* aren't checked yet (that needs the type system).
 - [x] DBF **import** tool (`foxy import legacy.dbf shop.db [--encoding cp850]`) — the bridge for FoxPro refugees, and a great marketing story. Copies a FoxPro/dBASE table into a new SQLite table (names lowercased and made typeable, deleted records skipped, dates as `YYYY-MM-DD` text, logicals as 1/0, whole numbers as ints). Tested on the `dbase` crate's real-world sample files (deleted records, code page 850, a German customer schema); not yet on a table from a live VFP install.
-- [ ] REPL data affordances: pretty-printed result grids, `describe`, quick histograms. *Partly done:* in the REPL, a query result (any non-empty list of records) prints as a grid with a row count; `print()` in scripts keeps the one-line form. `describe` and histograms not started.
+- [x] REPL data affordances: in the REPL, a query result (any non-empty list of records) prints as a grid with a row count (`print()` keeps the one-line form); `describe name` returns each column's name, type, and null count; `histogram(rows, "column")` returns a text bar chart (numbers grouped into up to 10 ranges, other values counted, nulls last).
 
 **Exit criteria:** the 3-line data hello-world works ✓ (`examples/hello_data.foxy`); a typo'd column name fails at check time ✓ (`foxy check`, and before every `foxy run`); a real DBF file imports cleanly (✓ for sample files; a live VFP table still to try).
 

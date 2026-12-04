@@ -1,6 +1,7 @@
 pub mod ast;
 pub mod check;
 pub mod grid;
+pub mod histogram;
 pub mod import;
 pub mod interpreter;
 pub mod lexer;

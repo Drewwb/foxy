@@ -842,8 +842,22 @@ fn call_builtin(name: &str, args: &[Value]) -> Option<SigResult<Value>> {
         }
         "read_file" => Some(builtin_read_file(args)),
         "write_file" => Some(builtin_write_file(args)),
+        "histogram" => Some(builtin_histogram(args)),
         _ => None,
     }
+}
+
+/// `histogram(rows, "column")` -> a text bar chart, as a string.
+fn builtin_histogram(args: &[Value]) -> SigResult<Value> {
+    let [Value::List(rows), Value::Str(column)] = args else {
+        return Err(Signal::Fatal(
+            "histogram(rows, column) expects a list of records and a column name string"
+                .to_string(),
+        ));
+    };
+    crate::histogram::histogram(rows, column)
+        .map(Value::Str)
+        .map_err(Signal::Fatal)
 }
 
 fn builtin_read_file(args: &[Value]) -> SigResult<Value> {

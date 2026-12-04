@@ -122,6 +122,8 @@ select_expr     ::= "select" IDENT ("," IDENT)* "from" IDENT ("where" expr)?
 
 **`describe` (Drew, Dec 2026):** `describe name` is an expression (grammar: `primary ::= ... | "describe" IDENT`) returning one record per column: `column`, `type`, `nulls`. Like `from`, a variable holding a list of records wins over a table. For a table, `type` is the declared SQLite type (`any` if none); for a list, it's the Foxy types seen, joined with `|` (`null` if every value is null). Because it returns rows, it prints as a grid in the REPL and can itself be queried.
 
+**`histogram` (Drew, Dec 2026):** a builtin, `histogram(rows, "column")`, returning a text bar chart as a string (so it works in scripts via `print`, and shows directly in the REPL). Numbers with more than 10 distinct values are grouped into 10 equal ranges (whole-number ranges like `10-19` for ints; empty ranges kept); otherwise each distinct value gets a bar, numbers in order and other values most common first, capped at 20 with a "(N more)" line. Nulls and missing fields count as `(null)`, last. The longest bar is 10 blocks.
+
 ## Functions, `Result`, and `?`
 
 - `Result<T, E>` is a built-in two-parameter type, not user-defined generics.

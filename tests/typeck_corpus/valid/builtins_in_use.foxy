@@ -1,0 +1,34 @@
+// Builtins used with their real signatures: print (any arity), read_file, histogram; results flow onward.
+
+fn report(rows: List<{ city: string }>) -> string {
+    return histogram(rows, "city")
+}
+
+fn try_read(path: string) -> Result<string, string> {
+    var text = read_file(path)?
+    return Ok(text)
+}
+
+print()
+print("one")
+print("many", 1, 2.5, true, null, [1], { a: 1 }, Ok(1), Err("e"))
+
+var printed = print("print returns null")
+print("print gave", printed)
+
+var rows = [{ city: "Olympia", n: 1 }, { city: "Tacoma", n: 2 }, { city: "Olympia", n: 3 }]
+var chart = report(rows)
+print(chart)
+var chart_again = histogram(rows, "n")
+print(chart_again + "(end)")
+
+var file = read_file("this_file_should_not_exist_foxy_corpus.txt")
+if file == Ok("") {
+    print("empty")
+} else {
+    print("read_file gave a Result value")
+}
+var attempt = try_read("this_file_should_not_exist_foxy_corpus.txt")
+if attempt != Ok("") {
+    print("try_read propagated the error")
+}

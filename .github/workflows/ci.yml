@@ -20,7 +20,7 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --all-targets -- -D warnings
       - name: foxy fmt --check (Foxy sources are canonically formatted)
-        run: cargo run --quiet -- fmt --check examples
+        run: cargo run --quiet -- fmt --check examples tests/typeck_corpus
 
   test:
     name: test (${{ matrix.os }})

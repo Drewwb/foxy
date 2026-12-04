@@ -1,0 +1,18 @@
+// D3: the initializer of an annotated `var` must fit the annotation (int widens to float, never the reverse).
+
+var ok_float: float = 3
+var ok_list: List<float> = [1, 2]
+var ok_any: any = "anything"
+
+var whole: int = 2.5 // error: float
+var label: string = 5 // error: int
+var flag: bool = 1 // error: 'flag'
+var flag2: bool = "true" // error: string
+var ids: List<int> = ["a"] // error: 'ids'
+var ints: List<int> = [1.5, 2] // error: 'ints'
+var words: List<string> = "a, b" // error: 'words'
+var res: Result<int, string> = Ok("x") // error: 'res'
+var res2: Result<int, string> = Err(500) // error: 'res2'
+var res3: Result<int, string> = 3 // error: 'res3'
+var maybe: int? = "none" // error: 'maybe'
+var nested: List<List<int>> = [["a"]] // error: 'nested'

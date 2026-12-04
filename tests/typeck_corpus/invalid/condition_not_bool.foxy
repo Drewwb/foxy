@@ -1,0 +1,40 @@
+// `if` / `else if` / `while` conditions of a known non-bool type are errors (runtime: `condition must be a bool`).
+
+fn count() -> int {
+    return 2
+}
+
+var n = 3
+var name = "Ann"
+var items = [1, 2]
+
+if n > 2 {
+    print("ok")
+}
+
+if n { // error: int
+    print("n")
+}
+if name { // error: string
+    print("name")
+}
+while items { // error: bool
+    print("items")
+}
+if count() { // error: int
+    print("count")
+}
+if n > 5 {
+    print("big")
+} else if name { // error: string
+    print("name")
+}
+if null { // error: null
+    print("null")
+}
+if { done: true } { // error: bool
+    print("record")
+}
+while 1.5 { // error: float
+    print("float")
+}

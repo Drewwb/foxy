@@ -1,0 +1,23 @@
+// A `T?` is lenient about null in slice 3, but its inner type T is still checked: `int?` is never a string.
+
+fn shout(text: string) -> string {
+    return text + "!"
+}
+
+fn age_next_year(age: int?) -> int {
+    if age != null {
+        return age + 1
+    }
+    return 0
+}
+
+var name: string? = "Ann"
+var age: int? = 40
+var ok1 = name == null
+var ok2 = age == 40.0
+
+var e1: int = name // error: 'e1'
+var e2 = shout(age) // error: 'text'
+var e3 = age_next_year(name) // error: 'age'
+age = "forty" // error: 'age'
+name = 5 // error: 'name'

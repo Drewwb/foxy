@@ -142,7 +142,7 @@ select_expr     ::= "select" IDENT ("," IDENT)* "from" IDENT ("where" expr)?
 
 - `Result<T, E>` is a built-in two-parameter type, not user-defined generics.
 - `Ok(expr)` and `Err(expr)` are constructor calls recognized as primaries (not general function calls — `Ok`/`Err` are reserved).
-- `?` is postfix and binds like a call (typing spec D11): `f()? + 1` and `g(f()?)` both work. The grammar accepts it on any expression, since the parser doesn't check types. The checker will reject misuse (typing spec D11): `?` on a non-`Result`, or inside a function whose annotated return type isn't a `Result`. At the top level of a script, an `Err` stops the script with that error. This keeps the parser's job purely syntactic.
+- `?` is postfix and binds like a call (typing spec D11): `f()? + 1` and `g(f()?)` both work. The grammar accepts it on any expression, since the parser doesn't check types. The checker rejects misuse (typing spec D11): `?` on a non-`Result`, or inside a function whose annotated return type isn't a `Result`. At the top level of a script, an `Err` stops the script with that error. This keeps the parser's job purely syntactic.
 
 Example:
 
@@ -208,7 +208,7 @@ var adults = select name, age from customers where age >= 18
 - `null` as the keyword (vs `nil`/`none`) — matches "one kind of nothing" without importing Rust's `Option<T>` machinery.
 - `else if` chains via the recursive `if_stmt` in `else`, not a separate `elif` keyword.
 - No exponent operator, no bitwise operators, no ternary — not mentioned in the design doc, kept out until something needs them.
-- `List<T>` written as a type but list *literals* don't currently infer/check element type — type-checking is out of scope for the parser itself.
+- `List<T>` written as a type; the parser doesn't type list literals. The static checker (`src/typeck.rs`) infers their element type (typing spec D9).
 - **Resolved (typing spec D12):** `null` can appear in type position, so `Result<null, string>` parses and means "succeeds with nothing or fails with a message". This used to be a parse error.
 
 ## Known semantic gaps (interpreter, found in review)
@@ -219,7 +219,7 @@ These are being closed by the typing spec's implementation slices ([`docs/typing
 - **`fn` only at top level.** `fn_decl` is a `statement`, so the grammar allows it inside a block, but a nested function raises a clear runtime error. (It used to be silently ignored, and calling it then failed with `undefined function`.) **Decided (typing spec D10):** this stays unsupported in v0.1; closures are a separate future decision.
 - **Resolved (typing spec D11):** `?` binds like a call, so `var x = f()? + 1` parses as `(f()?) + 1`. It used to be the loosest operator, which made that a parse error.
 - **Integer overflow** is a runtime error (`integer overflow`), never a panic or a silent wraparound. **Call depth** is capped at 1000 (`maximum call depth` runtime error), so runaway recursion can't crash the process or the REPL session.
-- **Runtime errors carry no line numbers.** Lex and parse errors report `line:col`, but the AST doesn't carry spans yet.
+- **Runtime errors carry no line numbers.** Lex and parse errors report `line:col`, and every statement records its line (check errors use it), but runtime errors don't report it yet.
 
 ---
 

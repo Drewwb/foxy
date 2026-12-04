@@ -1,0 +1,73 @@
+// A realistic in-memory inventory report: records in lists, typed helpers, floats from ints, nullable fields.
+
+fn line_value(item: { qty: int, price: float }) -> float {
+    return item.qty * item.price
+}
+
+fn stock_value(items: List<{ qty: int, price: float }>) -> float {
+    var total = 0.0
+    for item in items {
+        total = total + line_value(item)
+    }
+    return total
+}
+
+fn low_stock_count(items: List<{ qty: int }>, threshold: int) -> int {
+    var n = 0
+    for item in items {
+        if item.qty < threshold {
+            n = n + 1
+        }
+    }
+    return n
+}
+
+fn supplier_label(supplier: string?) -> string {
+    if supplier != null {
+        return supplier
+    }
+    return "(none)"
+}
+
+fn restock(qty: int, target: int) -> Result<int, string> {
+    if target < qty {
+        return Err("already above target")
+    }
+    return Ok(target - qty)
+}
+
+var items = [{ sku: "A1", qty: 4, price: 2.5, supplier: "Acme" }, { sku: "B2", qty: 12, price: 1.25, supplier: "Bolt" }, { sku: "C3", qty: 1, price: 10.0, supplier: "Acme" }]
+
+print("stock value:", stock_value(items))
+print("low stock (<5):", low_stock_count(items, 5))
+
+var cheapest = items[0]
+for item in items {
+    if item.price < cheapest.price {
+        cheapest = item
+    }
+}
+print("cheapest:", cheapest.sku, cheapest.price)
+
+// nullable supplier read through a helper
+var suppliers = ["Acme", null, "Bolt"]
+for s in suppliers {
+    print("supplier:", supplier_label(s))
+}
+
+// restock plan with Results, unwrapped where it can't fail
+var to_order = 0
+for item in items {
+    var plan = restock(item.qty, 10)
+    if plan != Err("already above target") {
+        to_order = to_order + restock(item.qty, 10)?
+    }
+}
+print("units to order:", to_order)
+
+// a summary record handed to a function that wants fewer fields
+fn headline(summary: { title: string, total: float }) -> string {
+    return summary.title + ": " + "done"
+}
+var summary = { title: "Inventory", total: stock_value(items), skus: 3 }
+print(headline(summary), summary.total > 20)

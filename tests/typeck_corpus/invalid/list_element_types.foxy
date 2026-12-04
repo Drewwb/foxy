@@ -1,0 +1,31 @@
+// D9: element types inferred from list literals flow through indexing and `for` loop variables.
+
+var ints = [1, 2, 3]
+var floats = [1, 2.5]
+var words = ["a", "b"]
+var mixed = [1, "a"]
+var gaps = [1, null]
+
+var ok1: float = ints[0]
+var ok2: float = floats[1]
+var ok3: int = mixed[0]
+var ok4: string = mixed[1]
+
+var e1: string = ints[0] // error: 'e1'
+var e2: int = floats[1] // error: float
+var e3 = words[1] * 2 // error: string and int
+var e4: List<int> = floats // error: 'e4'
+var e5: bool = gaps[0] // error: 'e5'
+for w in words {
+    var bad = w - 1 // error: string and int
+}
+for f in floats {
+    var i: int = f // error: float
+}
+var grid = [[1, 2], [3, 4]]
+var e6: string = grid[0][1] // error: 'e6'
+for row in grid {
+    for cell in row {
+        var e7 = cell + "!" // error: int and string
+    }
+}

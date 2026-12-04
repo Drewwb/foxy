@@ -1,0 +1,44 @@
+// `for x in e` where e has a known non-list type (runtime: `'for ... in' expects a list`).
+
+fn total() -> int {
+    return 10
+}
+
+var n = 3
+var word = "abc"
+var rec = { a: 1, b: 2 }
+var res = Ok([1, 2])
+var unknown = null
+unknown = [7]
+
+for x in [1, 2] {
+    print(x)
+}
+for x in [] {
+    print(x)
+}
+for x in unknown {
+    print(x)
+}
+for x in res? {
+    print(x)
+}
+
+for x in n { // error: int
+    print(x)
+}
+for ch in word { // error: string
+    print(ch)
+}
+for field in rec { // error
+    print(field)
+}
+for item in res { // error: Result
+    print(item)
+}
+for i in total() { // error: int
+    print(i)
+}
+for b in true { // error: bool
+    print(b)
+}

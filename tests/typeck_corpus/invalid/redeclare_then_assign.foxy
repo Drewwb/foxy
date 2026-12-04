@@ -1,0 +1,17 @@
+// Redeclaring a var is legal and gives it the NEW type; assignments are then checked against the new type.
+
+var value = 10
+value = 11
+var value = "ten"
+value = "eleven"
+value = 12 // error: 'value'
+
+var amount: int = 5
+var amount = "five"
+amount = "six"
+amount = 7 // error: 'amount'
+
+var x = "start"
+var x = [1]
+x = [2, 3]
+x = "back to text" // error: 'x'

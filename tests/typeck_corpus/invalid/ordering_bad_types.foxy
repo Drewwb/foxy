@@ -1,0 +1,25 @@
+// `<` `<=` `>` `>=` only order two numbers or two strings (D13); bools, lists, records, Results, null and number/string mixes are errors.
+
+var n = 5
+var f = 1.5
+var s = "m"
+var yes = true
+var xs = [1, 2]
+var rec = { a: 1 }
+var res = Ok(1)
+
+var ok1 = n < f
+var ok2 = s >= "a"
+var ok3 = 2 <= n
+
+var e1 = yes < false // error: bool
+var e2 = xs < [3] // error: '<'
+var e3 = rec > { a: 0 } // error: '>'
+var e4 = res <= Ok(2) // error: '<='
+var e5 = n < "6" // error: int and string
+var e6 = s > 3 // error: string and int
+var e7 = null < 1 // error: null
+var e8 = f >= yes // error: bool
+if s < n { // error: '<'
+    print("never")
+}

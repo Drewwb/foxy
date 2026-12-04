@@ -1,0 +1,14 @@
+// D3 + D8: record-typed vars need every annotated field, with a fitting type; extra fields are fine.
+
+var ok_person: { name: string, age: int } = { name: "Ann", age: 40, city: "Olympia" }
+var ok_widened: { score: float } = { score: 7 }
+
+var missing: { name: string, age: int } = { name: "Bo" } // error: 'missing'
+var typo: { name: string } = { nme: "Cy" } // error: 'typo'
+var wrong_field: { name: string, age: int } = { name: "Di", age: "forty" } // error: 'wrong_field'
+var narrowing: { score: int } = { score: 7.5 } // error: 'narrowing'
+var not_record: { name: string } = "Ed" // error: 'not_record'
+var list_of: List<{ id: int }> = [{ key: 1 }] // error: 'list_of'
+
+ok_person = { name: "Fay", age: 30 }
+ok_person = { name: "Gus" } // error: 'ok_person'

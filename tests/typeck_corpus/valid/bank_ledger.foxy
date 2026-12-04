@@ -1,0 +1,78 @@
+// A realistic ledger: Result-returning withdrawals with `?`, float balances fed ints, string ordering of dates.
+
+fn withdraw(balance: float, amount: float) -> Result<float, string> {
+    if amount <= 0 {
+        return Err("amount must be positive")
+    }
+    if amount > balance {
+        return Err("insufficient funds")
+    }
+    return Ok(balance - amount)
+}
+
+fn deposit(balance: float, amount: float) -> Result<float, string> {
+    if amount <= 0 {
+        return Err("amount must be positive")
+    }
+    return Ok(balance + amount)
+}
+
+fn apply(balance: float, entry: { kind: string, amount: float }) -> Result<float, string> {
+    if entry.kind == "deposit" {
+        return deposit(balance, entry.amount)
+    }
+    if entry.kind == "withdraw" {
+        return withdraw(balance, entry.amount)
+    }
+    return Err("unknown entry kind: " + entry.kind)
+}
+
+fn run_ledger(start: float, entries: List<{ kind: string, amount: float }>) -> Result<float, string> {
+    var balance = start
+    for e in entries {
+        balance = apply(balance, e)?
+    }
+    return Ok(balance)
+}
+
+fn first_date(entries: List<{ date: string }>) -> string? {
+    var earliest: string? = null
+    for e in entries {
+        if earliest == null {
+            earliest = e.date
+        } else if e.date < earliest {
+            earliest = e.date
+        }
+    }
+    return earliest
+}
+
+var entries = [{ date: "2026-03-02", kind: "deposit", amount: 100 }, { date: "2026-03-01", kind: "withdraw", amount: 30.5 }, { date: "2026-03-05", kind: "deposit", amount: 20 }]
+
+// int starting balance into a float parameter
+var final = run_ledger(0, entries)?
+print("final balance:", final)
+
+var overdrawn = run_ledger(10, [{ kind: "withdraw", amount: 50 }])
+if overdrawn == Err("insufficient funds") {
+    print("overdraft rejected")
+}
+
+var bad_kind = run_ledger(10, [{ kind: "refund", amount: 5 }])
+print("bad kind:", bad_kind)
+
+var earliest = first_date(entries)
+if earliest != null {
+    print("ledger starts on " + earliest)
+}
+
+// a running balance kept as a float even though the first value is an int
+var running: float = 0
+for e in entries {
+    if e.kind == "deposit" {
+        running = running + e.amount
+    } else {
+        running = running - e.amount
+    }
+}
+print("running:", running, running == final)

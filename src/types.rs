@@ -9,7 +9,11 @@
 //!
 //! An `int` is accepted wherever a `float` is expected, and is converted to
 //! a float as it crosses (typing spec D5). So inside `fn half(x: float)`, `x`
-//! really is a float, and `x / 2` is float division even for `half(3)`.
+//! really is a float, and `x / 2` is float division even for `half(3)`. That
+//! goes for ints nested where the annotation says `float` too (`List<float>`,
+//! `Result<float, string>`, `{ price: float }`), so the static checker's
+//! `float` is always true at runtime. This is the one place a value is
+//! walked, and only when the annotation mentions `float`.
 
 use std::fmt;
 
@@ -42,10 +46,12 @@ pub fn conform(ty: &TypeExpr, value: Value) -> Result<Value, Rejected> {
     if let Err(error) = validate(ty) {
         return Err(Rejected { error, value });
     }
-    conform_shallow(ty, value).map_err(|value| Rejected {
-        error: TypeError::Mismatch,
-        value,
-    })
+    conform_shallow(ty, value)
+        .map(|value| widen(ty, value))
+        .map_err(|value| Rejected {
+            error: TypeError::Mismatch,
+            value,
+        })
 }
 
 /// Checks every name and type-argument count in `ty`.
@@ -76,8 +82,7 @@ fn conform_shallow(ty: &TypeExpr, value: Value) -> Result<Value, Value> {
         TypeExpr::Named { name, .. } => match (name.as_str(), value) {
             ("any", v) => Ok(v),
             ("int", v @ Value::Int(_)) => Ok(v),
-            ("float", v @ Value::Float(_)) => Ok(v),
-            ("float", Value::Int(n)) => Ok(Value::Float(n as f64)),
+            ("float", v @ (Value::Float(_) | Value::Int(_))) => Ok(v),
             ("string", v @ Value::Str(_)) => Ok(v),
             ("bool", v @ Value::Bool(_)) => Ok(v),
             ("null", v @ Value::Null) => Ok(v),
@@ -85,6 +90,51 @@ fn conform_shallow(ty: &TypeExpr, value: Value) -> Result<Value, Value> {
             ("Result", v @ Value::Result(_)) => Ok(v),
             (_, v) => Err(v),
         },
+    }
+}
+
+/// Converts every int that `ty` says is a `float` (D5), however deeply it's
+/// nested. Only conversion: an element or field of the wrong type is left as
+/// it is, since checks stay shallow. Annotations without `float` in them
+/// return the value untouched, without walking it. `ty` must already have
+/// passed [`validate`], so `List` and `Result` have their type arguments.
+fn widen(ty: &TypeExpr, value: Value) -> Value {
+    if !mentions_float(ty) {
+        return value;
+    }
+    match (ty, value) {
+        (TypeExpr::Nullable(inner), value) => widen(inner, value),
+        (TypeExpr::Named { name, .. }, Value::Int(n)) if name == "float" => Value::Float(n as f64),
+        (TypeExpr::Named { name, args }, Value::List(items)) if name == "List" => {
+            Value::List(items.into_iter().map(|v| widen(&args[0], v)).collect())
+        }
+        (TypeExpr::Named { name, args }, Value::Result(result)) if name == "Result" => {
+            Value::Result(match result {
+                Ok(v) => Ok(Box::new(widen(&args[0], *v))),
+                Err(v) => Err(Box::new(widen(&args[1], *v))),
+            })
+        }
+        (TypeExpr::Record(fields), Value::Record(have)) => Value::Record(
+            have.into_iter()
+                .map(|(name, v)| {
+                    let v = match fields.iter().find(|(f, _)| *f == name) {
+                        Some((_, ty)) => widen(ty, v),
+                        None => v,
+                    };
+                    (name, v)
+                })
+                .collect(),
+        ),
+        (_, value) => value,
+    }
+}
+
+/// Whether `float` appears anywhere in `ty`.
+fn mentions_float(ty: &TypeExpr) -> bool {
+    match ty {
+        TypeExpr::Named { name, args } => name == "float" || args.iter().any(mentions_float),
+        TypeExpr::Record(fields) => fields.iter().any(|(_, t)| mentions_float(t)),
+        TypeExpr::Nullable(inner) => mentions_float(inner),
     }
 }
 
@@ -222,6 +272,62 @@ mod tests {
             check(&ty("float"), Value::Float(0.5)),
             Ok(Value::Float(0.5))
         );
+    }
+
+    #[test]
+    fn nested_ints_widen_wherever_the_annotation_says_float() {
+        assert_eq!(
+            check(
+                &ty("List<float>"),
+                Value::List(vec![Value::Int(4), Value::Float(0.5)])
+            ),
+            Ok(Value::List(vec![Value::Float(4.0), Value::Float(0.5)]))
+        );
+        let ok = |v| Value::Result(Ok(Box::new(v)));
+        let err = |v| Value::Result(Err(Box::new(v)));
+        assert_eq!(
+            check(&ty("Result<float, string>"), ok(Value::Int(4))),
+            Ok(ok(Value::Float(4.0)))
+        );
+        assert_eq!(
+            check(&ty("Result<null, float>"), err(Value::Int(4))),
+            Ok(err(Value::Float(4.0)))
+        );
+        // Only the annotated fields; extra fields are left as they are.
+        assert_eq!(
+            check(
+                &ty("{ price: float }"),
+                rec(&[("price", Value::Int(4)), ("qty", Value::Int(2))])
+            ),
+            Ok(rec(&[("price", Value::Float(4.0)), ("qty", Value::Int(2))]))
+        );
+        assert_eq!(
+            check(
+                &ty("List<{ price: float? }>?"),
+                Value::List(vec![
+                    rec(&[("price", Value::Int(1))]),
+                    rec(&[("price", Value::Null)])
+                ])
+            ),
+            Ok(Value::List(vec![
+                rec(&[("price", Value::Float(1.0))]),
+                rec(&[("price", Value::Null)])
+            ]))
+        );
+    }
+
+    #[test]
+    fn widening_converts_but_never_checks_nested_values() {
+        // Element checks stay shallow (D4): a wrong element is left alone.
+        let mixed = Value::List(vec![Value::Int(1), Value::Str("a".into())]);
+        assert_eq!(
+            check(&ty("List<float>"), mixed),
+            Ok(Value::List(vec![Value::Float(1.0), Value::Str("a".into())]))
+        );
+        // Without `float` in the annotation, ints stay ints.
+        let ints = Value::List(vec![Value::Int(1)]);
+        assert_eq!(check(&ty("List<int>"), ints.clone()), Ok(ints.clone()));
+        assert_eq!(check(&ty("List<any>"), ints.clone()), Ok(ints));
     }
 
     #[test]

@@ -1,0 +1,27 @@
+// D2 for compound types: inferred List / record / Result types are kept across reassignment.
+
+var ids = [1, 2, 3]
+ids = [4]
+ids = []
+ids = ["a", "b"] // error: 'ids'
+ids = [1.5] // error: 'ids'
+ids = 5 // error: 'ids'
+
+var rates = [1.5, 2.5]
+rates = [1, 2]
+
+var person = { name: "Ann", age: 40 }
+person = { name: "Bo", age: 9, city: "Tacoma" }
+person = { name: "Cy" } // error: 'person'
+person = { name: "Di", age: "old" } // error: 'person'
+person = "Ann" // error: 'person'
+
+var outcome = Ok(1)
+outcome = Err("failed")
+outcome = Ok(2)
+outcome = Ok("two") // error: 'outcome'
+outcome = 2 // error: 'outcome'
+
+var failure = Err("bad")
+failure = Ok(true)
+failure = Err(404) // error: 'failure'

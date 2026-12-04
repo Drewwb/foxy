@@ -1,0 +1,45 @@
+// Redeclaring a `var` in the same scope gives it a new type; later assignments follow the new type.
+
+fn summarize(n: int) -> string {
+    var result = n * 2
+    var result = "double is " + "computed"
+    result = result + "!"
+    return result
+}
+
+var value = 10
+value = value + 5
+print("value as int:", value)
+
+var value = "ten"
+value = value + " and more"
+print("value as string:", value)
+
+var value = [1, 2, 3]
+value = [4, 5]
+print("value as list:", value)
+
+var value = { id: 1, label: "one" }
+value = { id: 2, label: "two", note: "extra" }
+print("value as record:", value.label)
+
+var value = Ok(1)
+value = Err("gone")
+print("value as Result:", value)
+
+// an annotated variable redeclared without an annotation loses its constraint
+var amount: int = 5
+var amount = "five"
+amount = "six"
+print("amount:", amount)
+
+print(summarize(4))
+
+// redeclaring inside a block, then again in the same block
+if value != Ok(1) {
+    var temp = 1
+    temp = temp + 1
+    var temp = "two"
+    temp = temp + "!"
+    print("temp:", temp)
+}

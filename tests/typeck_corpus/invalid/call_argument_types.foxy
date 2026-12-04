@@ -1,0 +1,47 @@
+// Each argument must fit its parameter type: `f(): argument 'n' expects int, got string`.
+
+fn repeat(text: string, times: int) -> string {
+    var out = ""
+    var i = 0
+    while i < times {
+        out = out + text
+        i = i + 1
+    }
+    return out
+}
+
+fn mean(values: List<float>) -> float {
+    var sum = 0.0
+    var n = 0
+    for v in values {
+        sum = sum + v
+        n = n + 1
+    }
+    return sum / n
+}
+
+fn toggle(on: bool) -> bool {
+    return !on
+}
+
+fn first_word(words: List<string>?) -> string {
+    if words != null {
+        return words[0]
+    }
+    return ""
+}
+
+print(repeat("ab", 3), mean([1, 2.5]), toggle(true), first_word(null), first_word(["x"]))
+
+print(repeat(3, 3)) // error: 'text'
+print(repeat("ab", "3")) // error: 'times'
+print(repeat("ab", 2.0)) // error: float
+print(mean(["a", "b"])) // error: 'values'
+print(mean(1.5)) // error: 'values'
+print(toggle(1)) // error: 'on'
+print(toggle("true")) // error: 'on'
+print(first_word([1, 2])) // error: 'words'
+var n = 4
+var s = "four"
+print(repeat(s, s)) // error: 'times'
+print(repeat(n, n)) // error: 'text'

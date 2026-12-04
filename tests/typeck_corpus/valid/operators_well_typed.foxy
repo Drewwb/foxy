@@ -1,0 +1,65 @@
+// Every operator on operand types it is defined for: arithmetic, %, unary, string +, and/or/!, ordering.
+
+fn is_leap(year: int) -> bool {
+    return (year % 4 == 0 and year % 100 != 0) or year % 400 == 0
+}
+
+fn clamp(x: float, low: float, high: float) -> float {
+    if x < low {
+        return low
+    }
+    if x > high {
+        return high
+    }
+    return x
+}
+
+fn sign(n: int) -> int {
+    if n < 0 {
+        return -1
+    } else if n == 0 {
+        return 0
+    }
+    return 1
+}
+
+// int arithmetic stays int; any float makes float
+var a = 17
+var b = 5
+var q = a / b
+var r = a % b
+q = q * 2 - r
+print("int ops:", a + b, a - b, a * b, a / b, a % b, q)
+var f = 7.5
+print("float ops:", f + a, a - f, f * 2, f / 2, f % 2, a % 2.5)
+
+// unary minus on ints and floats, and on expressions
+var neg = -a
+var negf = -f
+print("unary:", neg, negf, -(a + b), -sign(-3))
+
+// string concatenation
+var greeting = "Hello" + ", " + "world"
+greeting = greeting + "!"
+print(greeting)
+
+// logical operators and !
+var flag = !(a > b)
+var both = a > 0 and b > 0
+var either = a < 0 or b > 0
+print("logic:", flag, both, either, !flag and either, !(!true))
+for y in [1900, 2000, 2024, 2023] {
+    print(y, is_leap(y))
+}
+
+// ordering on mixed numbers
+print("ordering:", 1 < 2.5, 2.5 >= 2, a <= 17.0, clamp(12, 0, 10), clamp(-1, 0, 10.5), clamp(3, 0, 10))
+
+// a while loop with a compound condition
+var i = 0
+var acc = 0.0
+while i < 10 and acc < 5 {
+    acc = acc + 1.5
+    i = i + 1
+}
+print("loop:", i, acc)

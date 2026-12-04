@@ -1,0 +1,88 @@
+// Recursion, mutual recursion, and calling functions before their declaration (fns are hoisted).
+
+// called before any of the functions below are declared
+print("fact(10) =", factorial(10))
+print("fib(15) =", fib(15))
+print("gcd(84, 36) =", gcd(84, 36))
+print("is_even(10) =", is_even(10), "is_odd(7) =", is_odd(7))
+print("power(2, 10) =", power(2.0, 10))
+print("depth =", depth([1, [2, [3, [4]]]]))
+
+fn factorial(n: int) -> int {
+    if n <= 1 {
+        return 1
+    }
+    return n * factorial(n - 1)
+}
+
+fn fib(n: int) -> int {
+    if n < 2 {
+        return n
+    }
+    return fib(n - 1) + fib(n - 2)
+}
+
+fn gcd(a: int, b: int) -> int {
+    if b == 0 {
+        return a
+    }
+    return gcd(b, a % b)
+}
+
+fn is_even(n: int) -> bool {
+    if n == 0 {
+        return true
+    }
+    return is_odd(n - 1)
+}
+
+fn is_odd(n: int) -> bool {
+    if n == 0 {
+        return false
+    }
+    return is_even(n - 1)
+}
+
+// float result, int exponent; an int literal flows into the float return
+fn power(base: float, exp: int) -> float {
+    if exp == 0 {
+        return 1
+    }
+    return base * power(base, exp - 1)
+}
+
+// recursion over `any` values
+fn depth(value: any) -> int {
+    if value == null {
+        return 0
+    }
+    var deepest = 0
+    for item in value {
+        var d = depth_of_item(item)
+        if d > deepest {
+            deepest = d
+        }
+    }
+    return deepest + 1
+}
+
+fn depth_of_item(item: any) -> int {
+    if item == 1 or item == 2 or item == 3 or item == 4 {
+        return 0
+    }
+    return depth(item)
+}
+
+// a recursive Result chain
+fn countdown(n: int) -> Result<int, string> {
+    if n < 0 {
+        return Err("went negative")
+    }
+    if n == 0 {
+        return Ok(0)
+    }
+    var rest = countdown(n - 1)?
+    return Ok(rest + n)
+}
+
+print("countdown sum =", countdown(5)?)

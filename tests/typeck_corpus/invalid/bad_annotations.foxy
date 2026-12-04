@@ -1,0 +1,27 @@
+// Malformed annotations are `bad type annotation: ...` errors, reported once at the statement; the type then acts as `any`.
+
+var ok1: List<int?>? = null
+var ok2: Result<null, { code: int }> = Ok(null)
+var ok3: any? = 1
+
+var s: strng = "x" // error: strng
+s = 5
+var pair: List<int, int> = [1] // error: List
+var r: Result<int> = Ok(1) // error: Result
+var n: int<string> = 1 // error: int
+var m: Map<string> = 1 // error: Map
+var nested: List<strng> = [] // error: strng
+var rec: { name: strng } = { name: "Ann" } // error: strng
+var opt: Strng? = null // error: Strng
+
+fn takes(x: integer) -> int { // error: integer
+    return 1
+}
+
+fn gives(x: int) -> Reslt<int, string> { // error: Reslt
+    return Ok(x)
+}
+
+fn deep(rows: List<{ id: int, tags: List<strin> }>) { // error: strin
+    print(rows)
+}

@@ -1,0 +1,41 @@
+// A call's type is the function's declared return type, and it is checked wherever it flows.
+
+fn name_of(id: int) -> string {
+    return "user" + "_" + "name"
+}
+
+fn count() -> int {
+    return 3
+}
+
+fn average() -> float {
+    return 2.5
+}
+
+fn ready() -> int {
+    return 1
+}
+
+fn lookup(id: int) -> Result<string, string> {
+    return Ok("found")
+}
+
+fn untyped() {
+    return 5
+}
+
+var ok1: float = count()
+var ok2 = untyped()
+ok2 = "anything"
+var ok3: string = lookup(1)?
+
+var n: int = name_of(1) // error: string
+var m: int = average() // error: float
+var label = count() + "x" // error: '+'
+if ready() { // error: int
+    print("never")
+}
+var found: string = lookup(2) // error: 'found'
+var total = count()
+total = average() // error: 'total'
+print(name_of(count()) - 1) // error: '-'

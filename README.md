@@ -2,7 +2,7 @@
 
 *SQLite's embeddability + FoxPro's data-language fusion + modern tooling.*
 
-**Status:** pre-alpha. Milestone 1 (the kernel, including `foxy fmt`) is complete. Milestone 2 (the data engine) is complete except type checking of columns: `open "file.db"` opens a SQLite database; `select ... from ... where ...` returns rows as records that can be queried again, indexed, and iterated; `insert`/`update`/`delete` write to tables; `foxy run` checks table and column names before running; the REPL shows results as grids, with `describe` and `histogram()`; and `foxy import` brings in FoxPro `.dbf` tables (see `examples/hello_data.foxy`). `browse` (Milestone 3) opens an editable grid in the browser. The typing spec ([`docs/typing.md`](docs/typing.md)) is signed off and being built in slices; annotations are already enforced at runtime, and static checking comes next. There is no module resolution yet.
+**Status:** pre-alpha. Milestone 1 (the kernel, including `foxy fmt`) is complete. Milestone 2 (the data engine) is complete except type checking of columns: `open "file.db"` opens a SQLite database; `select ... from ... where ...` returns rows as records that can be queried again, indexed, and iterated; `insert`/`update`/`delete` write to tables; `foxy run` checks table and column names before running; the REPL shows results as grids, with `describe` and `histogram()`; and `foxy import` brings in FoxPro `.dbf` tables (see `examples/hello_data.foxy`). `browse` (Milestone 3) opens an editable grid in the browser. The typing spec ([`docs/typing.md`](docs/typing.md)) is signed off and being built in slices; annotations are enforced at runtime, and a static type checker runs before every `foxy run`, in `foxy check`, and on every REPL entry. Column types, null narrowing and function scoping come next. There is no module resolution yet.
 
 ```
 cargo build
@@ -142,7 +142,7 @@ Kept in spirit where noted; the implementations do not survive.
 
 **Exit criteria:** FizzBuzz (`examples/fizzbuzz.foxy`) ✓, file I/O (`examples/file_io.foxy`, `read_file`/`write_file` builtins returning `Result`) ✓, REPL is pleasant ✓. "200-line script" not literally exercised yet, but nothing in the language would stop one.
 
-**Milestone 1 is complete.** Known gaps carried forward (all documented in [`docs/grammar.md`](docs/grammar.md)): no module resolution yet (Milestone 4/Den); annotations are enforced at runtime (arguments, returns, annotated variables) but not yet checked statically, and functions can't see top-level variables yet (both being built per [`docs/typing.md`](docs/typing.md)); `fn` only at top level; and runtime errors carry no line numbers yet.
+**Milestone 1 is complete.** Known gaps carried forward (all documented in [`docs/grammar.md`](docs/grammar.md)): no module resolution yet (Milestone 4/Den); annotations are enforced at runtime (arguments, returns, annotated variables) and checked statically, but column types and null narrowing aren't checked yet, and functions can't see top-level variables yet (all being built per [`docs/typing.md`](docs/typing.md)); `fn` only at top level; and runtime errors carry no line numbers yet.
 
 ### Milestone 2 — The Data Soul (Weeks 13–24)
 *"The reason Foxy exists comes alive."*

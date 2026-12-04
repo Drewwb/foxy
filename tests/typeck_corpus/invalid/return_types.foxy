@@ -1,0 +1,56 @@
+// `return e` must fit the declared return type: `f(): return value expects int, got string`.
+
+fn ok_widen() -> float {
+    return 1
+}
+
+fn ok_nullable(flag: bool) -> string? {
+    if flag {
+        return "x"
+    }
+    return null
+}
+
+fn ok_unannotated(flag: bool) {
+    if flag {
+        return 1
+    }
+    return "one"
+}
+
+fn count_words(text: string) -> int {
+    if text == "" {
+        return 0
+    }
+    return "many" // error: string
+}
+
+fn ratio(a: int, b: int) -> int {
+    return a * 1.0 / b // error: float
+}
+
+fn name_of(id: int) -> string {
+    if id == 1 {
+        return "Ann"
+    }
+    return id // error: int
+}
+
+fn is_big(n: int) -> bool {
+    return n // error: int
+}
+
+fn ids() -> List<int> {
+    return ["a"] // error: ids()
+}
+
+fn log(message: string) -> null {
+    print(message)
+    return 5 // error: int
+}
+
+fn person() -> { name: string } {
+    return { title: "x" } // error: person()
+}
+
+print(ok_widen(), ok_nullable(false), ok_unannotated(true))

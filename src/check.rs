@@ -67,9 +67,9 @@ impl Checker {
         match stmt {
             Stmt::Open(path) => self.schema = load_schema(path),
             Stmt::VarDecl { value, .. } | Stmt::Assign { value, .. } => self.expr(value),
-            Stmt::ExprStmt(e) => self.expr(e),
-            Stmt::Return(e) => {
-                if let Some(e) = e {
+            Stmt::ExprStmt { expr, .. } => self.expr(expr),
+            Stmt::Return { value, .. } => {
+                if let Some(e) = value {
                     self.expr(e);
                 }
             }
@@ -78,6 +78,7 @@ impl Checker {
                 condition,
                 then_branch,
                 else_branch,
+                ..
             } => {
                 self.expr(condition);
                 self.stmts(then_branch);
@@ -85,7 +86,9 @@ impl Checker {
                     self.stmts(else_branch);
                 }
             }
-            Stmt::While { condition, body } => {
+            Stmt::While {
+                condition, body, ..
+            } => {
                 self.expr(condition);
                 self.stmts(body);
             }

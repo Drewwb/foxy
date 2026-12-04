@@ -1,0 +1,25 @@
+// D11: `?` needs a Result; on any other known type it is an error.
+
+fn count() -> int {
+    return 3
+}
+
+fn lookup() -> Result<int, string> {
+    return Ok(1)
+}
+
+fn loose() {
+    return Ok(1)
+}
+
+var ok1 = lookup()?
+var ok2 = Ok("x")?
+var ok3 = loose()?
+
+var n = 5
+var e1 = n? // error: Result
+var e2 = "text"? // error: Result
+var e3 = count()? // error: Result
+var e4 = [1, 2]? // error: Result
+var e5 = { ok: true }? // error: Result
+var e6 = lookup()?? // error: Result

@@ -1,0 +1,37 @@
+// Returns from Result-typed functions: Ok(T) and Err(E) must fit Result<T, E>, and a bare value is not a Result.
+
+fn ok_cases(n: int) -> Result<float, string> {
+    if n < 0 {
+        return Err("negative")
+    }
+    if n == 0 {
+        return Ok(0)
+    }
+    return Ok(n * 1.5)
+}
+
+fn parse_age(text: string) -> Result<int, string> {
+    if text == "" {
+        return Err(0) // error: parse_age()
+    }
+    if text == "old" {
+        return Ok("very") // error: parse_age()
+    }
+    if text == "young" {
+        return 5 // error: parse_age()
+    }
+    return Ok(1)
+}
+
+fn save(path: string) -> Result<null, string> {
+    if path == "" {
+        return Ok(1) // error: save()
+    }
+    return Ok(null)
+}
+
+fn wrapped(n: int) -> int {
+    return Ok(n) // error: wrapped()
+}
+
+print(ok_cases(1), parse_age("1"), save("x"))

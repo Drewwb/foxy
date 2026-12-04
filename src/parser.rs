@@ -74,12 +74,17 @@ impl Parser {
             Token::Delete => self.parse_delete(),
             Token::Browse => self.parse_browse(),
             Token::Ident(_) if self.peek_at(1) == &Token::Equals => self.parse_assign(),
-            _ => Ok(Stmt::ExprStmt(self.parse_expr()?)),
+            _ => {
+                let line = self.line();
+                let expr = self.parse_expr()?;
+                Ok(Stmt::ExprStmt { expr, line })
+            }
         }
     }
 
     /// `"var" IDENT (":" type)? "=" expr` (typing spec D3).
     fn parse_var_decl(&mut self) -> ParseResult<Stmt> {
+        let line = self.line();
         self.expect(Token::Var)?;
         let name = self.expect_ident()?;
         let type_expr = if self.check(&Token::Colon) {
@@ -94,6 +99,7 @@ impl Parser {
             name,
             type_expr,
             value,
+            line,
         })
     }
 
@@ -101,13 +107,15 @@ impl Parser {
     /// `var_decl`, which introduces a new binding. No general lvalues yet
     /// (no `record.field = ...`) -- only bare identifiers.
     fn parse_assign(&mut self) -> ParseResult<Stmt> {
+        let line = self.line();
         let name = self.expect_ident()?;
         self.expect(Token::Equals)?;
         let value = self.parse_expr()?;
-        Ok(Stmt::Assign { name, value })
+        Ok(Stmt::Assign { name, value, line })
     }
 
     fn parse_fn_decl(&mut self) -> ParseResult<Stmt> {
+        let line = self.line();
         self.expect(Token::Fn)?;
         let name = self.expect_ident()?;
         self.expect(Token::LParen)?;
@@ -144,6 +152,7 @@ impl Parser {
             params,
             return_type,
             body,
+            line,
         })
     }
 
@@ -222,6 +231,7 @@ impl Parser {
     }
 
     fn parse_if_stmt(&mut self) -> ParseResult<Stmt> {
+        let line = self.line();
         self.expect(Token::If)?;
         let condition = self.parse_expr()?;
         let then_branch = self.parse_block()?;
@@ -241,17 +251,24 @@ impl Parser {
             condition,
             then_branch,
             else_branch,
+            line,
         })
     }
 
     fn parse_while_stmt(&mut self) -> ParseResult<Stmt> {
+        let line = self.line();
         self.expect(Token::While)?;
         let condition = self.parse_expr()?;
         let body = self.parse_block()?;
-        Ok(Stmt::While { condition, body })
+        Ok(Stmt::While {
+            condition,
+            body,
+            line,
+        })
     }
 
     fn parse_for_stmt(&mut self) -> ParseResult<Stmt> {
+        let line = self.line();
         self.expect(Token::For)?;
         let var_name = self.expect_ident()?;
         self.expect(Token::In)?;
@@ -261,17 +278,19 @@ impl Parser {
             var_name,
             iterable,
             body,
+            line,
         })
     }
 
     fn parse_return(&mut self) -> ParseResult<Stmt> {
+        let line = self.line();
         self.expect(Token::Return)?;
         let value = if self.starts_expr() {
             Some(self.parse_expr()?)
         } else {
             None
         };
-        Ok(Stmt::Return(value))
+        Ok(Stmt::Return { value, line })
     }
 
     fn parse_import(&mut self) -> ParseResult<Stmt> {
@@ -876,10 +895,15 @@ mod tests {
                     }))),
                     right: Box::new(Expr::Int(1)),
                 },
+                line: 0,
             }]
         );
         // Inside arguments, and chained with field access.
-        let Stmt::ExprStmt(Expr::Call { args, .. }) = &parse("g(f()?.name)")[0] else {
+        let Stmt::ExprStmt {
+            expr: Expr::Call { args, .. },
+            ..
+        } = &parse("g(f()?.name)")[0]
+        else {
             panic!("expected a call");
         };
         assert!(matches!(
@@ -901,6 +925,7 @@ mod tests {
                 name: "age".into(),
                 type_expr: None,
                 value: Expr::Int(30),
+                line: 0,
             }]
         );
     }
@@ -914,6 +939,7 @@ mod tests {
                     name: "total".into(),
                     type_expr: None,
                     value: Expr::Int(0),
+                    line: 0,
                 },
                 Stmt::Assign {
                     name: "total".into(),
@@ -922,6 +948,7 @@ mod tests {
                         left: Box::new(Expr::Ident("total".into())),
                         right: Box::new(Expr::Int(1)),
                     },
+                    line: 0,
                 },
             ]
         );
@@ -932,10 +959,13 @@ mod tests {
         // `foo()` starts with an Ident but isn't `IDENT "=" ...` -- must stay an expr_stmt.
         assert_eq!(
             parse("foo()"),
-            vec![Stmt::ExprStmt(Expr::Call {
-                callee: Box::new(Expr::Ident("foo".into())),
-                args: vec![],
-            })]
+            vec![Stmt::ExprStmt {
+                expr: Expr::Call {
+                    callee: Box::new(Expr::Ident("foo".into())),
+                    args: vec![],
+                },
+                line: 0
+            }]
         );
     }
 
@@ -947,6 +977,7 @@ mod tests {
                 name: "pi".into(),
                 type_expr: None,
                 value: Expr::Float(3.5),
+                line: 0,
             }]
         );
     }
@@ -960,16 +991,19 @@ mod tests {
                     name: "a".into(),
                     type_expr: None,
                     value: Expr::Bool(true),
+                    line: 0,
                 },
                 Stmt::VarDecl {
                     name: "b".into(),
                     type_expr: None,
                     value: Expr::Bool(false),
+                    line: 0,
                 },
                 Stmt::VarDecl {
                     name: "c".into(),
                     type_expr: None,
                     value: Expr::Null,
+                    line: 0,
                 },
             ]
         );
@@ -983,6 +1017,7 @@ mod tests {
                 name: "tags".into(),
                 type_expr: None,
                 value: Expr::List(vec![Expr::Int(1), Expr::Int(2), Expr::Int(3)]),
+                line: 0,
             }]
         );
     }
@@ -998,6 +1033,7 @@ mod tests {
                     ("name".into(), Expr::Str("Alice".into())),
                     ("age".into(), Expr::Int(30)),
                 ]),
+                line: 0,
             }]
         );
     }
@@ -1014,6 +1050,7 @@ mod tests {
                         op: UnaryOp::Neg,
                         expr: Box::new(Expr::Ident("x".into())),
                     },
+                    line: 0,
                 },
                 Stmt::VarDecl {
                     name: "b".into(),
@@ -1022,6 +1059,7 @@ mod tests {
                         op: UnaryOp::Not,
                         expr: Box::new(Expr::Ident("ok".into())),
                     },
+                    line: 0,
                 },
             ]
         );
@@ -1045,6 +1083,7 @@ mod tests {
                         right: Box::new(Expr::Int(3)),
                     }),
                 },
+                line: 0,
             }]
         );
     }
@@ -1067,6 +1106,7 @@ mod tests {
                         right: Box::new(Expr::Int(3)),
                     }),
                 },
+                line: 0,
             }]
         );
     }
@@ -1087,6 +1127,7 @@ mod tests {
                     }),
                     args: vec![Expr::Ident("person".into())],
                 },
+                line: 0,
             }]
         );
     }
@@ -1107,11 +1148,15 @@ mod tests {
                     type_expr: simple_type("string"),
                 }],
                 return_type: Some(simple_type("string")),
-                body: vec![Stmt::Return(Some(Expr::Binary {
-                    op: BinOp::Add,
-                    left: Box::new(Expr::Str("Hello, ".into())),
-                    right: Box::new(Expr::Ident("person".into())),
-                }))],
+                body: vec![Stmt::Return {
+                    value: Some(Expr::Binary {
+                        op: BinOp::Add,
+                        left: Box::new(Expr::Str("Hello, ".into())),
+                        right: Box::new(Expr::Ident("person".into())),
+                    }),
+                    line: 0
+                }],
+                line: 0,
             }]
         );
     }
@@ -1143,7 +1188,11 @@ mod tests {
                 name: "noop".into(),
                 params: vec![],
                 return_type: None,
-                body: vec![Stmt::Return(None)],
+                body: vec![Stmt::Return {
+                    value: None,
+                    line: 0
+                }],
+                line: 0,
             }]
         );
     }
@@ -1169,12 +1218,15 @@ mod tests {
                     name: "x".into(),
                     type_expr: None,
                     value: Expr::Int(1),
+                    line: 0,
                 }],
                 else_branch: Some(vec![Stmt::VarDecl {
                     name: "x".into(),
                     type_expr: None,
                     value: Expr::Int(2),
+                    line: 0,
                 }]),
+                line: 0,
             }]
         );
     }
@@ -1212,7 +1264,9 @@ mod tests {
                     name: "x".into(),
                     type_expr: None,
                     value: Expr::Int(1),
+                    line: 0,
                 }],
+                line: 0,
             }]
         );
     }
@@ -1228,7 +1282,9 @@ mod tests {
                     name: "x".into(),
                     type_expr: None,
                     value: Expr::Int(1),
+                    line: 0,
                 }],
+                line: 0,
             }]
         );
     }
@@ -1252,7 +1308,11 @@ mod tests {
     #[test]
     fn parses_chained_indexing_and_field_access() {
         let stmts = parse("rows[i + 1].name");
-        let Stmt::ExprStmt(Expr::FieldAccess { target, field }) = &stmts[0] else {
+        let Stmt::ExprStmt {
+            expr: Expr::FieldAccess { target, field },
+            ..
+        } = &stmts[0]
+        else {
             panic!("expected field access, got {stmts:?}");
         };
         assert_eq!(field, "name");
@@ -1278,10 +1338,13 @@ mod tests {
     fn parses_describe() {
         assert_eq!(
             parse("describe customers"),
-            vec![Stmt::ExprStmt(Expr::Describe {
-                name: "customers".into(),
+            vec![Stmt::ExprStmt {
+                expr: Expr::Describe {
+                    name: "customers".into(),
+                    line: 0
+                },
                 line: 0
-            })]
+            }]
         );
     }
 
@@ -1360,6 +1423,7 @@ mod tests {
                     where_clause: None,
                     line: 0,
                 },
+                line: 0,
             }]
         );
 
@@ -1378,6 +1442,7 @@ mod tests {
                     })),
                     line: 0,
                 },
+                line: 0,
             }]
         );
     }
@@ -1391,11 +1456,13 @@ mod tests {
                     name: "a".into(),
                     type_expr: None,
                     value: Expr::Ok(Box::new(Expr::Int(1))),
+                    line: 0,
                 },
                 Stmt::VarDecl {
                     name: "b".into(),
                     type_expr: None,
                     value: Expr::Err(Box::new(Expr::Str("bad".into()))),
+                    line: 0,
                 },
                 Stmt::VarDecl {
                     name: "c".into(),
@@ -1404,6 +1471,7 @@ mod tests {
                         callee: Box::new(Expr::Ident("risky".into())),
                         args: vec![],
                     })),
+                    line: 0,
                 },
             ]
         );

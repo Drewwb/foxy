@@ -1,0 +1,22 @@
+// Indexing: the index must be an int, and only lists can be indexed (runtime: `only lists can be indexed`).
+
+var xs = [10, 20, 30]
+var words = ["a", "b"]
+var anything = null
+anything = [5]
+var i = 1
+
+var ok1 = xs[i] + 1
+var ok2 = words[0] + "!"
+var ok3 = anything[0]
+
+var e1 = xs["0"] // error: string
+var e2 = xs[1.0] // error: float
+var e3 = xs[true] // error: bool
+var e4 = words[0] + 1 // error: string and int
+var e5 = xs[0] + "x" // error: int and string
+var text = "hello"
+var e6 = text[0] // error
+var rec = { a: 1 }
+var e7 = rec[0] // error
+var e8 = i[0] // error

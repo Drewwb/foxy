@@ -1,0 +1,13 @@
+// Field access on a known non-record type (int, string, list, Result) always fails at runtime (`cannot access field`).
+
+var n = 5
+var s = "text"
+var xs = [1, 2, 3]
+var res = Ok({ size: 3 })
+
+var ok1 = res?.size
+
+var e1 = n.value // error: 'value'
+var e2 = s.length // error: 'length'
+var e3 = xs.count // error: 'count'
+var e4 = res.size // error: 'size'

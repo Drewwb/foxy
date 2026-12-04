@@ -1,0 +1,22 @@
+// Calling a known user function with the wrong number of arguments (also when called before its declaration).
+
+print(area(2, 3, 4)) // error: area
+
+fn area(width: float, height: float) -> float {
+    return width * height
+}
+
+fn now() -> int {
+    return 0
+}
+
+fn tag(label: any) -> string {
+    return "tag"
+}
+
+print(area(2, 3), now(), tag(null))
+print(area(2)) // error: area
+print(area()) // error: area
+var t = now(1) // error: now
+tag() // error: tag
+tag("a", "b") // error: tag

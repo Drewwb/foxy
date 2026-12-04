@@ -1,0 +1,17 @@
+// Builtins with arguments the runtime always rejects, and builtin return types flowing into wrong slots.
+
+var ok1 = read_file("notes.txt")
+var ok2 = write_file("out.txt", "text")
+var ok3 = histogram([{ city: "Olympia" }], "city")
+print()
+print(1, "two", [3], null)
+
+var e1 = read_file(42) // error
+var e2 = read_file("a", "b") // error
+var e3 = write_file("only-path") // error
+var e4 = write_file("out.txt", 5) // error
+var e5 = histogram("rows", "city") // error
+var n: int = read_file("notes.txt") // error: 'n'
+var t: string = write_file("out.txt", "x") // error: 't'
+var h: int = histogram([{ city: "x" }], "city") // error: 'h'
+var bad_sum = read_file("notes.txt") + 1 // error: '+'

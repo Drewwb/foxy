@@ -5,33 +5,49 @@ pub enum Stmt {
         /// `var x: T = ...`; `None` means the type is inferred (typing spec D2, D3).
         type_expr: Option<TypeExpr>,
         value: Expr,
+        /// Source line where the statement starts (0 if unknown).
+        line: usize,
     },
     Assign {
         name: String,
         value: Expr,
+        /// Source line where the statement starts (0 if unknown).
+        line: usize,
     },
     FnDecl {
         name: String,
         params: Vec<Param>,
         return_type: Option<TypeExpr>,
         body: Vec<Stmt>,
+        /// Source line where the statement starts (0 if unknown).
+        line: usize,
     },
     If {
         condition: Expr,
         then_branch: Vec<Stmt>,
         /// `else if` chains desugar to a single `Stmt::If` inside this vec.
         else_branch: Option<Vec<Stmt>>,
+        /// Source line where the statement starts (0 if unknown).
+        line: usize,
     },
     While {
         condition: Expr,
         body: Vec<Stmt>,
+        /// Source line where the statement starts (0 if unknown).
+        line: usize,
     },
     For {
         var_name: String,
         iterable: Expr,
         body: Vec<Stmt>,
+        /// Source line where the statement starts (0 if unknown).
+        line: usize,
     },
-    Return(Option<Expr>),
+    Return {
+        value: Option<Expr>,
+        /// Source line where the statement starts (0 if unknown).
+        line: usize,
+    },
     Import(String),
     /// `open "path.db"` -- opens a SQLite database for later `select`s.
     Open(String),
@@ -61,7 +77,32 @@ pub enum Stmt {
         name: String,
         line: usize,
     },
-    ExprStmt(Expr),
+    ExprStmt {
+        expr: Expr,
+        /// Source line where the statement starts (0 if unknown).
+        line: usize,
+    },
+}
+
+impl Stmt {
+    /// The source line this statement starts on (0 if unknown).
+    pub fn line(&self) -> usize {
+        match self {
+            Stmt::VarDecl { line, .. }
+            | Stmt::Assign { line, .. }
+            | Stmt::FnDecl { line, .. }
+            | Stmt::If { line, .. }
+            | Stmt::While { line, .. }
+            | Stmt::For { line, .. }
+            | Stmt::Return { line, .. }
+            | Stmt::Insert { line, .. }
+            | Stmt::Update { line, .. }
+            | Stmt::Delete { line, .. }
+            | Stmt::Browse { line, .. }
+            | Stmt::ExprStmt { line, .. } => *line,
+            Stmt::Import(_) | Stmt::Open(_) => 0,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]

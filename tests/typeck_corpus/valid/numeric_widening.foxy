@@ -1,0 +1,67 @@
+// int widens to float (D5) at arguments, returns, var annotations, assignments, lists and Results.
+
+fn average(a: float, b: float) -> float {
+    return (a + b) / 2
+}
+
+fn zero() -> float {
+    return 0
+}
+
+fn scale(values: List<float>, factor: float) -> float {
+    var total: float = 0
+    for v in values {
+        total = total + v * factor
+    }
+    return total
+}
+
+fn safe_ratio(a: int, b: int) -> Result<float, string> {
+    if b == 0 {
+        return Err("division by zero")
+    }
+    if a % b == 0 {
+        return Ok(a / b)
+    }
+    return Ok(a * 1.0 / b)
+}
+
+// int arguments into float parameters
+var mid = average(1, 2)
+print("average(1, 2) =", mid)
+
+// mixed int/float arguments
+print("average(3, 4.5) =", average(3, 4.5))
+
+// int returned from a float function, used as a float
+var start = zero() + 0.25
+print("start =", start)
+
+// List<int> into List<float>
+print("scaled =", scale([1, 2, 3], 2))
+print("scaled mixed =", scale([1, 2.5], 1))
+
+// var annotations accept ints
+var price: float = 10
+price = price * 1.5
+price = 12
+var maybe_rate: float? = 3
+print("price =", price, "rate =", maybe_rate)
+
+// an inferred float variable accepts an int later
+var temperature = 21.5
+temperature = 19
+temperature = temperature - 0.5
+print("temperature =", temperature)
+
+// a float annotated list built from ints
+var weights: List<float> = [1, 2, 3]
+var heavy: float = weights[2]
+print("heaviest weight =", heavy)
+
+// Result<int, _> flowing into a Result<float, _> slot
+var exact: Result<float, string> = Ok(4)
+var ratio = safe_ratio(7, 2)?
+print("ratio =", ratio, "exact ok:", exact == Ok(4.0))
+var whole = safe_ratio(8, 2)?
+print("whole =", whole)

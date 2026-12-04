@@ -1,0 +1,89 @@
+// Block scopes: shadowing an outer var with a different type inside if/while/for, loop vars, and fn locals.
+
+fn tally(items: List<string>) -> int {
+    var total = 0
+    for item in items {
+        total = total + 1
+    }
+    return total
+}
+
+fn joined(items: List<int>) -> string {
+    var total = ""
+    for item in items {
+        total = total + "#"
+    }
+    return total
+}
+
+// parameter named like a top-level var of another type
+fn half(label: float) -> float {
+    return label / 2
+}
+
+var label = "outer"
+var total = 0.5
+print(tally(["a", "b"]), joined([1, 2, 3]), half(5))
+
+// shadow in an if block, outer keeps its type afterwards
+if total < 1 {
+    var label = 42
+    label = label + 1
+    var total = "inner"
+    total = total + "!"
+    print("inside if:", label, total)
+}
+label = label + " again"
+total = total + 1
+print("after if:", label, total)
+
+// shadow in an else block
+if total > 100 {
+    print("big")
+} else {
+    var label = [1, 2]
+    label = [3]
+    print("inside else:", label)
+}
+
+// loop variable shadows an outer string with ints
+var item = "header"
+for item in [1, 2, 3] {
+    var doubled = item * 2
+    print("item", item, "doubled", doubled)
+}
+item = item + " footer"
+print(item)
+
+// the same loop variable name with different element types in two loops
+for v in ["x", "y"] {
+    print(v + "!")
+}
+for v in [1.5, 2.5] {
+    print(v * 2)
+}
+
+// shadow inside a while body, redeclared on every iteration
+var i = 0
+while i < 3 {
+    var i_text = "step"
+    var label = i * 10
+    print(i_text, label)
+    i = i + 1
+}
+
+// nested blocks, three levels with three types
+var depth = "zero"
+if true {
+    var depth = 1
+    if depth == 1 {
+        var depth = [true]
+        for d in depth {
+            var depth = 2.5
+            print("innermost depth", depth + 1)
+        }
+    }
+    depth = depth + 1
+}
+depth = depth + "!"
+print(depth)

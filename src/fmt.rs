@@ -29,7 +29,8 @@ const INDENT: &str = "    ";
 
 /// Formats Foxy source text, returning the canonical form.
 pub fn format_source(src: &str) -> Result<String, String> {
-    let before = parse(src).map_err(|e| format!("cannot format, source does not parse: {e}"))?;
+    parse(src).map_err(|e| format!("cannot format, source does not parse: {e}"))?;
+    let before = shape(src)?;
     let tokens = Lexer::with_comments(src)
         .tokenize()
         .map_err(|e| format!("cannot format, lex error: {e}"))?;
@@ -37,7 +38,7 @@ pub fn format_source(src: &str) -> Result<String, String> {
     let formatted = render(&tokens);
 
     // Never hand back something that means a different program.
-    let after = parse(&formatted).map_err(|e| {
+    let after = shape(&formatted).map_err(|e| {
         format!("formatter bug: output no longer parses ({e}); file left unchanged")
     })?;
     if before != after {
@@ -68,6 +69,13 @@ fn parse(src: &str) -> Result<Vec<Stmt>, String> {
         .tokenize_with_spans()
         .map_err(|e| e.to_string())?;
     Parser::with_spans(tokens, spans).parse_program()
+}
+
+/// The program's structure with every line number left at 0, so collapsing
+/// blank lines (which moves statements) doesn't count as a change of meaning.
+fn shape(src: &str) -> Result<Vec<Stmt>, String> {
+    let tokens = Lexer::new(src).tokenize().map_err(|e| e.to_string())?;
+    Parser::new(tokens).parse_program()
 }
 
 fn render(tokens: &[Token]) -> String {

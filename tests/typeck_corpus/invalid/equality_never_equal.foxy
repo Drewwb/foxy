@@ -1,0 +1,31 @@
+// D13: `==` between two known types that can never be equal is an error (`'==' between int and string is always false`).
+
+var age = 40
+var price = 9.5
+var name = "Ann"
+var active = true
+var tags = ["a", "b"]
+var person = { name: "Ann" }
+var maybe: int? = null
+
+var ok1 = age == price
+var ok2 = age == null
+var ok3 = maybe == "x"
+var ok4 = person == { id: 1 }
+var ok5 = [1] == [1.0]
+var ok6 = Ok(1) == Err("x")
+var ok7 = name == "Ann"
+// Lists are compared by type, and a List<int> and a List<string> can both be empty.
+var ok8 = [1, 2] == ["1", "2"]
+
+var e1 = age == "40" // error: string
+var e2 = name == 3 // error: int
+var e3 = active == 1 // error: bool
+var e4 = name == active // error: bool
+var e5 = tags == "a" // error: '=='
+var e6 = person == "Ann" // error: '=='
+var e8 = Ok(1) == 1 // error: '=='
+var e9 = price == "9.5" // error: float
+if age == "forty" { // error: string
+    print("never")
+}

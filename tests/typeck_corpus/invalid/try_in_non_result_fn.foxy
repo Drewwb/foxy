@@ -1,0 +1,53 @@
+// D11: `?` inside a function whose annotated return type is not a Result (and not any) is an error.
+
+fn lookup(id: int) -> Result<string, string> {
+    if id < 0 {
+        return Err("negative id")
+    }
+    return Ok("item")
+}
+
+fn ok_result(id: int) -> Result<string, string> {
+    var item = lookup(id)?
+    return Ok(item)
+}
+
+fn ok_any(id: int) -> any {
+    return lookup(id)?
+}
+
+fn ok_unannotated(id: int) {
+    return lookup(id)?
+}
+
+fn name_of(id: int) -> string {
+    var item = lookup(id)? // error
+    return item
+}
+
+fn length_of(id: int) -> int {
+    return count_chars(lookup(id)?) // error
+}
+
+fn log_item(id: int) -> null {
+    print(lookup(id)?) // error
+}
+
+fn items(id: int) -> List<string> {
+    return [lookup(id)?] // error
+}
+
+fn maybe_name(id: int) -> string? {
+    if id > 0 {
+        return lookup(id)? // error
+    }
+    return null
+}
+
+fn count_chars(s: string) -> int {
+    return 1
+}
+
+// top level is fine
+var top = lookup(1)?
+print(top, ok_result(1), ok_any(1), ok_unannotated(1))

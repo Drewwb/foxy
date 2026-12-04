@@ -1,0 +1,25 @@
+// D2: an unannotated `var` keeps its inferred scalar type; assigning another type is an error.
+
+var count = 0
+count = count + 1
+count = "many" // error: 'count'
+count = 2.5 // error: float
+
+var total = 0
+total = total + 1.5 // error: 'total'
+var total_ok = 0.0
+total_ok = total_ok + 1
+total_ok = 3
+
+var name = "Ann"
+name = name + " Lee"
+name = 42 // error: 'name'
+name = true // error: bool
+
+var ready = false
+ready = 1 > 0
+ready = "yes" // error: string
+ready = 0 // error: int
+
+var level = 3
+level = null // error: null

@@ -1,0 +1,64 @@
+// `Ok`, `Err` and `?` at the top level of a script (D11), plus Result values held in variables.
+
+fn safe_div(a: int, b: int) -> Result<int, string> {
+    if b == 0 {
+        return Err("division by zero")
+    }
+    return Ok(a / b)
+}
+
+fn parse_flag(text: string) -> Result<bool, string> {
+    if text == "yes" {
+        return Ok(true)
+    } else if text == "no" {
+        return Ok(false)
+    }
+    return Err("not a flag: " + text)
+}
+
+// `?` at top level unwraps Ok values
+var q = safe_div(10, 3)?
+print("quotient", q, "doubled", q * 2)
+var bumped = safe_div(9, 3)? + 1
+print("bumped", bumped)
+print("nested", safe_div(safe_div(100, 5)?, 2)?)
+
+var on = parse_flag("yes")?
+if on {
+    print("flag is on")
+}
+
+// `?` straight on a constructor
+var direct = Ok("direct")?
+print(direct + "!")
+
+// a Result held in a variable: Ok then Err, compared with == / !=
+var outcome = safe_div(1, 0)
+if outcome == Err("division by zero") {
+    print("caught:", outcome)
+}
+outcome = safe_div(8, 4)
+if outcome != Err("division by zero") {
+    print("fine:", outcome)
+}
+
+// an Ok-literal var can later hold an Err, and vice versa
+var status = Ok(200)
+status = Err("timeout")
+var failure = Err("boom")
+failure = Ok(1)
+print(status, failure)
+
+// Ok / Err into annotated slots
+var maybe_count: Result<int, string> = Ok(3)
+maybe_count = Err("no count")
+var empty_ok: Result<null, string> = Ok(null)
+print(maybe_count, empty_ok)
+
+// read_file returns Result<string, string>; inspect it without `?`
+var contents = read_file("this_file_should_not_exist_foxy_corpus.txt")
+if contents == Ok("") {
+    print("empty file")
+} else {
+    print("read_file gave a Result")
+}

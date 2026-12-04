@@ -1,0 +1,84 @@
+// `any` parameters and unannotated return types flow into every slot without errors.
+
+fn classify(value: any) -> string {
+    if value == null {
+        return "nothing"
+    }
+    if value == true {
+        return "yes"
+    }
+    return "something"
+}
+
+fn add_one(n: any) -> int {
+    return n + 1
+}
+
+fn first(items: any) -> any {
+    return items[0]
+}
+
+fn label(row: any) -> string {
+    return row.name + " (" + row.city + ")"
+}
+
+fn pass_through(x: any) {
+    return x
+}
+
+fn loop_over(items: any) -> int {
+    var count = 0
+    for item in items {
+        if item != null {
+            count = count + 1
+        }
+    }
+    return count
+}
+
+fn check(flag: any) -> string {
+    if flag {
+        return "on"
+    }
+    return "off"
+}
+
+fn needs_int(n: int) -> int {
+    return n * 2
+}
+
+fn needs_text(s: string) -> string {
+    return s + "!"
+}
+
+print(classify(null), classify(true), classify(42), classify("x"))
+print(add_one(41))
+print(first([10, 20]), first(["a", "b"]))
+print(label({ name: "Ann", city: "Olympia", age: 40 }))
+print(loop_over([1, null, 3]))
+print(check(true), check(false))
+
+// a value typed `any` goes into int and string slots alike
+var unknown = pass_through(5)
+print(needs_int(unknown))
+unknown = "hello"
+print(needs_text(unknown))
+unknown = [1, 2, 3]
+print(loop_over(unknown))
+
+// any in arithmetic, ordering, conditions and equality
+var a = pass_through(3)
+var b = pass_through(4.5)
+print(a + b, a < b, a == 3, a * 2 - 1)
+if pass_through(true) {
+    print("any condition accepted")
+}
+var both = pass_through(true) and true
+print(both)
+
+// any in annotated vars and in assignments to typed vars
+var n: int = pass_through(7)
+n = pass_through(8)
+var s: string = pass_through("text")
+s = first(["more text"])
+print(n, s)

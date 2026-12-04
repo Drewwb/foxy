@@ -1,0 +1,43 @@
+// The literal `null` (type exactly `null`) may only go into nullable, `null` or `any` slots.
+
+fn double(n: int) -> int {
+    return n * 2
+}
+
+fn greet(name: string?) -> string {
+    if name != null {
+        return "hi " + name
+    }
+    return "hi"
+}
+
+fn takes_any(x: any) -> any {
+    return x
+}
+
+fn count_or_nothing(flag: bool) -> int {
+    if flag {
+        return 1
+    }
+    return null // error: null
+}
+
+fn bare_return(flag: bool) -> string {
+    if flag {
+        return "yes"
+    }
+    return // error: null
+}
+
+var ok1: int? = null
+var ok2: any = null
+var ok3: null = null
+var ok4 = null
+print(greet(null), takes_any(null), count_or_nothing(true), bare_return(true))
+
+var s: string = null // error: null
+var xs: List<int> = null // error: null
+var r: { name: string } = null // error: null
+print(double(null)) // error: null
+var n = 5
+n = null // error: null

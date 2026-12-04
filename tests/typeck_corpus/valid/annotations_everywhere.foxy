@@ -1,0 +1,65 @@
+// Well-formed annotations of every shape (D3, D8, D12, D14) on vars, params and returns, all satisfied.
+
+fn log_line(message: string) -> null {
+    print("log:", message)
+}
+
+fn log_twice(message: string) -> null {
+    log_line(message)
+    log_line(message)
+    return null
+}
+
+fn maybe_list(n: int) -> List<int>? {
+    if n < 0 {
+        return null
+    }
+    return [n, n + 1]
+}
+
+fn pairs(rows: List<{ key: string, value: float? }>) -> int {
+    var with_value = 0
+    for r in rows {
+        if r.value != null {
+            with_value = with_value + 1
+        }
+    }
+    return with_value
+}
+
+fn wrap(x: any?) -> Result<any, null> {
+    return Ok(x)
+}
+
+var count: int = 3
+var ratio: float = 0.5
+var name: string = "Ann"
+var ready: bool = count > 2
+var nothing: null = null
+var anything: any = "start"
+anything = 4
+anything = [anything]
+var opt_name: string? = "Bo"
+opt_name = null
+var whatever: any? = null
+whatever = { k: "v" }
+var tags: List<string> = ["new", "sale"]
+var grid: List<List<int>> = [[1, 2], [3]]
+var person: { name: string, age: int } = { name: "Cy", age: 33 }
+var people: List<{ name: string }> = [person, { name: "Di" }]
+var outcome: Result<int, string> = Ok(count)
+var done: Result<null, string> = Ok(null)
+var nested: Result<List<int>, { code: int }> = Err({ code: 404, reason: "missing" })
+var empty_record: {} = { anything: 1 }
+
+log_twice("annotations ok")
+print(count, ratio, name, ready, nothing, anything, opt_name, whatever)
+print(tags, grid, person.name, people[1].name, outcome, done, nested, empty_record)
+
+var some = maybe_list(2)
+if some != null {
+    print("maybe_list:", some[0], some[1])
+}
+print(maybe_list(-1))
+print(pairs([{ key: "a", value: 1.5 }, { key: "b", value: null }, { key: "c", value: 2 }]))
+print(wrap(null), wrap(5))

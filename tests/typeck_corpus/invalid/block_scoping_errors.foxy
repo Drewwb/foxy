@@ -1,0 +1,40 @@
+// Scopes mirror the runtime: an inner shadow does not change the outer var's type, and loop vars keep their element type.
+
+var count = 0
+if count == 0 {
+    var count = "inner"
+    count = "still inner"
+    count = 5 // error: 'count'
+}
+count = count + 1
+count = "outer" // error: 'count'
+
+for word in ["a", "b"] {
+    word = word + "!"
+    word = 1 // error: 'word'
+}
+
+var i = 0
+while i < 2 {
+    i = i + 1
+    var i = "shadow"
+    i = i + "!"
+    print(i)
+}
+i = "text" // error: 'i'
+
+fn first(xs: List<int>) -> int {
+    var result = 0
+    for x in xs {
+        result = x
+        result = "x" // error: 'result'
+    }
+    return result
+}
+
+fn second(label: string) -> string {
+    var result = ""
+    result = label
+    label = 5 // error: 'label'
+    return result
+}

@@ -1,0 +1,23 @@
+// Unary `-` needs a number, `!` needs a bool, and `and` / `or` need bool operands.
+
+var n = 3
+var s = "x"
+var flag = n > 1
+
+var ok1 = -n
+var ok2 = -2.5
+var ok3 = !flag
+var ok4 = flag and n < 10
+var ok5 = !flag or s == "x"
+
+var e1 = -s // error: string
+var e2 = -true // error: bool
+var e3 = !n // error: int
+var e4 = !s // error: string
+var e5 = n and flag // error: int
+var e6 = flag and s // error: string
+var e7 = false or n // error: int
+var e8 = [1] or flag // error
+while n and flag { // error
+    n = n - 1
+}

@@ -1,0 +1,71 @@
+// Strings are ordered by code point (D13): `<` `<=` `>` `>=` on two strings, mixed with numeric ordering.
+
+fn smallest(words: List<string>) -> string {
+    var best = words[0]
+    for w in words {
+        if w < best {
+            best = w
+        }
+    }
+    return best
+}
+
+fn largest(words: List<string>) -> string {
+    var best = ""
+    for w in words {
+        if w >= best {
+            best = w
+        }
+    }
+    return best
+}
+
+fn in_range(word: string, low: string, high: string) -> bool {
+    return word >= low and word <= high
+}
+
+fn grade(score: float) -> string {
+    if score >= 90 {
+        return "A"
+    } else if score >= 80 {
+        return "B"
+    } else if score > 70.5 {
+        return "C"
+    }
+    return "D"
+}
+
+var fruits = ["pear", "apple", "fig", "banana"]
+print("smallest:", smallest(fruits), "largest:", largest(fruits))
+
+var count_m = 0
+for f in fruits {
+    if in_range(f, "a", "m") {
+        count_m = count_m + 1
+    }
+}
+print("a..m:", count_m)
+
+print("Zebra" < "apple", "abc" < "abd", "ab" < "abc", "b" > "abc")
+
+// grades compare a float against int literals
+for s in [95, 85.5, 71, 70] {
+    print(s, grade(s))
+}
+
+// a running "max so far" over strings, then over numbers
+var latest = "2026-01-01"
+for d in ["2025-12-31", "2026-03-15", "2026-02-01"] {
+    if d > latest {
+        latest = d
+    }
+}
+print("latest date:", latest)
+
+var peak = 0
+for n in [3, 9, 4] {
+    if n > peak {
+        peak = n
+    }
+}
+print("peak:", peak, peak <= 9.5)

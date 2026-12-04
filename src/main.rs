@@ -105,10 +105,13 @@ fn load_program(path: &str) -> Option<Vec<foxy::ast::Stmt>> {
     }
 }
 
-/// Checks table and column names against the database the script opens.
-/// Prints each problem as `path:line: message`; true if there were none.
-fn check_names(path: &str, program: &[foxy::ast::Stmt]) -> bool {
-    let errors = foxy::check::check_program(program);
+/// Checks a script before it runs: table and column names against the
+/// database it opens, then types. Prints each problem as `path:line: message`
+/// in line order; true if there were none.
+fn check_script(path: &str, program: &[foxy::ast::Stmt]) -> bool {
+    let mut errors = foxy::check::check_program(program);
+    errors.extend(foxy::typeck::check_types(program));
+    errors.sort_by_key(|e| e.line);
     for e in &errors {
         eprintln!("{path}:{}: {}", e.line, e.message);
     }
@@ -123,7 +126,7 @@ fn cmd_check(paths: &[String]) -> ExitCode {
     let Some(program) = load_program(path) else {
         return ExitCode::FAILURE;
     };
-    if check_names(path, &program) {
+    if check_script(path, &program) {
         println!("{path}: ok");
         ExitCode::SUCCESS
     } else {
@@ -139,9 +142,9 @@ fn cmd_run(paths: &[String]) -> ExitCode {
     let Some(program) = load_program(path) else {
         return ExitCode::FAILURE;
     };
-    // Check first, so a typo'd table or column fails before anything runs
-    // (and before any write happens).
-    if !check_names(path, &program) {
+    // Check first, so a typo'd column or a type error fails before anything
+    // runs (and before any write happens).
+    if !check_script(path, &program) {
         eprintln!("nothing was run");
         return ExitCode::FAILURE;
     }

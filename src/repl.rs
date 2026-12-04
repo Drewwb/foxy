@@ -6,6 +6,7 @@ use foxy::input;
 use foxy::interpreter::{Interpreter, Scope};
 use foxy::lexer::{Lexer, Token};
 use foxy::parser::Parser;
+use foxy::typeck::TypeChecker;
 use foxy::value::Value;
 
 const PROMPT: &str = "foxy> ";
@@ -16,6 +17,9 @@ pub fn run() {
 
     let mut interpreter = Interpreter::new();
     let mut scopes: Vec<Scope> = vec![Scope::new()];
+    // Types persist across entries the way variables do, so the REPL checks
+    // by the same rules as a script (typing spec D1).
+    let mut checker = TypeChecker::new();
 
     'entries: loop {
         let mut buffer = String::new();
@@ -50,7 +54,7 @@ pub fn run() {
             prompt = CONTINUATION_PROMPT;
         }
 
-        run_entry(&buffer, &mut interpreter, &mut scopes);
+        run_entry(&buffer, &mut interpreter, &mut scopes, &mut checker);
     }
 }
 
@@ -69,7 +73,12 @@ fn brace_depth(src: &str) -> i32 {
     }
 }
 
-fn run_entry(src: &str, interpreter: &mut Interpreter, scopes: &mut Vec<Scope>) {
+fn run_entry(
+    src: &str,
+    interpreter: &mut Interpreter,
+    scopes: &mut Vec<Scope>,
+    checker: &mut TypeChecker,
+) {
     let (tokens, spans) = match Lexer::new(src).tokenize_with_spans() {
         Ok(lexed) => lexed,
         Err(e) => {
@@ -86,19 +95,38 @@ fn run_entry(src: &str, interpreter: &mut Interpreter, scopes: &mut Vec<Scope>) 
         }
     };
 
-    // A single bare expression prints its value (unless it's null) instead
-    // of silently discarding it -- e.g. typing `1 + 2` or `some_var`.
-    if let [Stmt::ExprStmt(expr)] = program.as_slice() {
-        match interpreter.eval_repl_expr(expr, scopes) {
-            Ok(Value::Null) => {}
-            Ok(v) => println!("{}", render_for_repl(&v)),
-            Err(e) => eprintln!("runtime error: {e}"),
+    // An entry with a type error doesn't run at all, like a script.
+    let before = checker.clone();
+    let errors = checker.check(&program);
+    if !errors.is_empty() {
+        let multi_line = src.trim_end().contains('\n');
+        for e in errors {
+            if multi_line {
+                eprintln!("type error: line {}: {}", e.line, e.message);
+            } else {
+                eprintln!("type error: {}", e.message);
+            }
         }
         return;
     }
 
-    if let Err(e) = interpreter.run_in_scopes(&program, scopes) {
+    // A single bare expression prints its value (unless it's null) instead
+    // of silently discarding it -- e.g. typing `1 + 2` or `some_var`.
+    let outcome = if let [Stmt::ExprStmt { expr, .. }] = program.as_slice() {
+        interpreter.eval_repl_expr(expr, scopes).map(|v| {
+            if v != Value::Null {
+                println!("{}", render_for_repl(&v));
+            }
+        })
+    } else {
+        interpreter.run_in_scopes(&program, scopes)
+    };
+    if let Err(e) = outcome {
         eprintln!("runtime error: {e}");
+        // The entry stopped part way, so the types it declared may describe
+        // variables that were never created. Forgetting them is safe: an
+        // unknown name is `any`, never an error.
+        *checker = before;
     }
 }
 

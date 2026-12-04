@@ -1,0 +1,78 @@
+// `?` inside Result-returning functions, error types that fit the outer E, and `?` in `any` / unannotated functions.
+
+fn safe_div(a: int, b: int) -> Result<int, string> {
+    if b == 0 {
+        return Err("division by zero")
+    }
+    return Ok(a / b)
+}
+
+fn average_rate(total: int, days: int, people: int) -> Result<int, string> {
+    var per_day = safe_div(total, days)?
+    var per_person = safe_div(per_day, people)?
+    return Ok(per_person)
+}
+
+// inner error type string fits the outer error type string?
+fn lenient(a: int, b: int) -> Result<float, string?> {
+    var q = safe_div(a, b)?
+    if q > 100 {
+        return Err(null)
+    }
+    return Ok(q)
+}
+
+// inner error string fits an outer `any` error type
+fn loose(a: int) -> Result<int, any> {
+    var q = safe_div(a, 2)?
+    return Ok(q + safe_div(a, 1)?)
+}
+
+// a Result<null, string> function: falls through with Ok(null)
+fn check_positive(n: int) -> Result<null, string> {
+    if n <= 0 {
+        return Err("not positive")
+    }
+    return Ok(null)
+}
+
+fn validate_all(values: List<int>) -> Result<int, string> {
+    var count = 0
+    for v in values {
+        check_positive(v)?
+        count = count + 1
+    }
+    return Ok(count)
+}
+
+// `?` in a function returning `any` is fine
+fn anything(a: int) -> any {
+    var q = safe_div(a, 0)?
+    return q
+}
+
+// `?` in an unannotated function is fine; an Err becomes its return value
+fn unannotated(a: int) {
+    var q = safe_div(a, 0)?
+    return q
+}
+
+fn load(path: string) -> Result<string, string> {
+    var text = read_file(path)?
+    return Ok("loaded: " + text)
+}
+
+print(average_rate(700, 7, 4))
+print(average_rate(700, 0, 4))
+print(lenient(10, 2), lenient(1000, 1), lenient(1, 0))
+print(loose(8))
+print(validate_all([1, 2, 3]), validate_all([1, -2, 3]))
+print(anything(5), unannotated(5))
+var missing = load("this_file_should_not_exist_foxy_corpus.txt")
+if missing != Ok("") {
+    print("load failed as expected")
+}
+
+// top-level `?` on a function that succeeds
+var ok_rate = average_rate(1400, 7, 4)?
+print("rate", ok_rate + 0)

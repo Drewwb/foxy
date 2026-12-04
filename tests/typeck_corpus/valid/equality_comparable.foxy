@@ -1,0 +1,46 @@
+// `==` / `!=` between types that can be equal (D13): int vs float, null vs anything, lists, records, Results.
+
+fn same(a: float, b: int) -> bool {
+    return a == b
+}
+
+var whole = 10
+var precise = 10.0
+print("int == float:", whole == precise, 3 == 3.0, 2.5 != 2)
+print("via params:", same(4.0, 4), same(4.5, 4))
+
+// lists of comparable element types, including int vs float elements
+print("lists:", [1, 2] == [1.0, 2.0], [1, 2] != [2, 1], [] == [1], ["a"] == ["a"])
+var ints = [1, 2, 3]
+var floats = [1.0, 2.0, 3.0]
+if ints == floats {
+    print("same numbers")
+}
+
+// records are always comparable with records, even with different fields
+var a = { id: 1, name: "x" }
+var b = { id: 1 }
+var c = { code: "Z" }
+print("records:", a == b, a != c, a == { id: 1, name: "x" })
+
+// Results whose type parameters are comparable
+var ok_int = Ok(1)
+var ok_float = Ok(1.0)
+var err_text = Err("bad")
+print("results:", ok_int == ok_float, ok_int == err_text, err_text != Err("worse"))
+
+// null against everything; nullable against its inner type and anything else
+var maybe: int? = null
+print("null:", whole == null, null != "x", maybe == 3, maybe == null, [1] != null)
+maybe = 3
+if maybe == 3 {
+    print("maybe is three")
+}
+
+// strings with strings, bools with bools
+print("strings:", "a" == "a", "a" != "b", "Ann" == "ann")
+print("bools:", true == false, (1 < 2) == true, true != (2 < 1))
+
+// a list<any> element compared with anything
+var mixed = [1, "a", true]
+print("any:", mixed[0] == "a", mixed[1] == 1, mixed[2] == true)

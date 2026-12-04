@@ -1,0 +1,26 @@
+// Arithmetic on known non-numbers (and `+` on non-string mixes) uses the runtime wording: `'+' is not defined for string and int`.
+
+var n = 4
+var f = 2.5
+var s = "text"
+var b = true
+var xs = [1, 2]
+var r = { a: 1 }
+
+var ok1 = n + f
+var ok2 = s + "more"
+var ok3 = f % 2
+var ok4 = n / 3 * f - 1
+
+var e1 = s + n // error: string and int
+var e2 = n + s // error: int and string
+var e3 = b + 1 // error: bool
+var e4 = s * 2 // error: '*'
+var e5 = s - "x" // error: '-'
+var e6 = xs + xs // error: '+'
+var e7 = r + 1 // error: '+'
+var e8 = null + 1 // error: null
+var e9 = n % "2" // error: '%'
+var e10 = f / b // error: '/'
+var e11 = Ok(1) + 1 // error: Result
+print(e1 + 5, e2 * 3)

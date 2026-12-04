@@ -1,0 +1,24 @@
+// D13 for `!=`: between two known types that can never be equal it is always true, which is an error too.
+
+fn status_code(ok: bool) -> int {
+    if ok {
+        return 200
+    }
+    return 500
+}
+
+var code = status_code(true)
+var text = "200"
+
+var ok1 = code != 404
+var ok2 = code != 200.0
+var ok3 = text != "404"
+var ok4 = text != null
+
+var e1 = code != text // error: '!='
+var e2 = code != "200" // error: string
+var e3 = true != "true" // error: bool
+var e4 = [code] != text // error: '!='
+if text != 200 { // error: int
+    text = "200"
+}

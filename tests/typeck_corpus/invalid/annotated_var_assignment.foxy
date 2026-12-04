@@ -1,0 +1,24 @@
+// Assigning to an annotated var is checked against its annotation, not against the initializer's type.
+
+var total: float = 0
+total = 5
+total = total + 2.5
+total = "five" // error: 'total'
+
+var best: string? = null
+best = "apple"
+best = null
+best = 5 // error: 'best'
+
+var anything: any = 1
+anything = "text"
+anything = [1, "mixed"]
+
+var scores: List<float> = []
+scores = [1, 2]
+scores = [0.5]
+scores = [true] // error: 'scores'
+
+var status: Result<null, string> = Ok(null)
+status = Err("oops")
+status = Ok(1) // error: 'status'

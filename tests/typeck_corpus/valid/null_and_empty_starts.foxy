@@ -1,0 +1,60 @@
+// `var x = null` is `any` and `var x = []` is `List<any>` (D2): later assignments of any type are fine.
+
+fn pick_best(scores: List<int>) -> int? {
+    var best = null
+    for s in scores {
+        if best == null {
+            best = s
+        } else if s > best {
+            best = s
+        }
+    }
+    return best
+}
+
+fn words_or_numbers(want_words: bool) -> List<any> {
+    var out = []
+    if want_words {
+        out = ["red", "green"]
+    } else {
+        out = [1, 2, 3]
+    }
+    return out
+}
+
+// a null start takes an int, then a string, then a record, then a list
+var slot = null
+slot = 3
+print("slot holds", slot)
+slot = "three"
+print("slot holds", slot)
+slot = { label: "three", value: 3 }
+print("slot holds", slot.label, slot.value)
+slot = [3, 3, 3]
+slot = null
+print("slot is back to", slot)
+
+print("best =", pick_best([4, 9, 2]))
+
+// an empty list takes lists of anything
+var bucket = []
+bucket = [1, 2]
+print("bucket", bucket)
+bucket = ["a", "b", "c"]
+print("bucket", bucket)
+bucket = [{ id: 1 }, { id: 2 }]
+for row in bucket {
+    print("row id", row.id)
+}
+bucket = []
+
+print(words_or_numbers(true), words_or_numbers(false))
+
+// an empty list into an annotated List<int> slot, then filled
+var counts: List<int> = []
+counts = [5, 6]
+print("first count", counts[0] + 1)
+
+// a list starting empty can be passed to a typed list parameter
+var empty = []
+print("best of none is", pick_best(empty))

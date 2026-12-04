@@ -81,7 +81,7 @@ Alternative: (B) no annotations on `var`, inference only. This is the grammar v0
 
 **Recommendation (A):** when a function is called, each argument is checked against its parameter's type; when it returns, the value is checked against the return type. A mismatch is a runtime error naming the function and parameter, such as `d(): argument 'n' expects int, got string`. This catches what the checker can't see, because values typed `any` can be wrong at runtime. It's also what makes the checker trustworthy: an `int` parameter really holds an int.
 
-Cost: one cheap tag comparison per argument. Lists and records are checked shallowly (it's a list, it's a record that has these fields); element types aren't walked.
+Cost: one cheap tag comparison per argument. Lists and records are checked shallowly (it's a list, it's a record that has these fields); element types aren't walked. (One exception, added while building slice 3: an annotation that mentions `float` walks the value to convert nested ints, per D5. See slice 2's notes below.)
 
 Alternative: (B) erase annotations at runtime, like TypeScript. Faster, but then annotations are only a hint.
 
@@ -232,12 +232,19 @@ In slices, pausing after each one so you can try it:
 1. **Types in the syntax:** `T?`, `null`, record types, and `any` in type position; `var x: T = ...`; and `?` precedence (D3, D8, D11, D12). Parser and formatter only, no behaviour change. **Done (Dec 2026).** Annotations are parsed but not yet enforced; that starts in slice 2.
 2. **Runtime boundary checks (D4)** and string ordering (D13). Small and immediately useful. **Done (Dec 2026)**, with these details settled while building it:
    - **What counts as a boundary:** function arguments and return values (D4), plus `var x: T = ...`, and reassigning a variable or parameter that has a declared type. Without that, `var total: float = 0` then `total = 5` would store an `int`, and `total / 2` would silently become integer division, contradicting D5.
-   - **Conversion:** an `int` crossing into a `float` becomes a float (D5).
+   - **Conversion:** an `int` crossing into a `float` becomes a float (D5), however deeply it's nested: `Ok(4)` returned as `Result<float, string>`, the elements of a `List<float>`, a `{ price: float }` field. Without that, the checker's `float` would be wrong at runtime and `/` would silently be integer division. This conversion is the one place a value is walked, and only when the annotation mentions `float`. Nested values are still converted, not checked: a `"a"` inside a `List<float>` is left for the static checker.
    - **Unannotated variables** aren't checked at runtime. Their inferred type (D2) is the static checker's job.
    - **Bad annotations:** an unknown type name (`strng`) or a wrong number of type arguments (`List<int, int>`) is an error when a value crosses that annotation, even a `null` into `strng?`.
    - **Messages:** `d(): argument 'n' expects int, got string`, `d(): return value expects int, got null`, `var 'x' expects ...`, `assignment to 'x' expects ...`. Operator errors name the operator and the types, as in `'<' is not defined for string and int`.
    - **Runtime type names (D14):** lists and records are described as `List<...>` and `{...}`. In errors, a record shows its fields, as in `{ name, age }`.
-3. **Static checker core:** a type for every expression, `var` inference, calls and returns, operators, and equality mismatches (D1, D2, D5, D9, D13). Built into `check.rs`, so `foxy check` and `foxy run` report it with line numbers.
+3. **Static checker core:** a type for every expression, `var` inference, calls and returns, operators, and equality mismatches (D1, D2, D5, D9, D13). **Done (Dec 2026)**, in `src/typeck.rs`, run by `foxy check`, before every `foxy run`, and on every REPL entry (an entry with a type error doesn't run). Details settled while building it:
+   - **Until null narrowing (slice 5),** a `T?` is used like a `T`, so `if x != null { x + 1 }` isn't rejected. Only the type `null` itself is kept out of a non-nullable slot (`var s: string = null`).
+   - **Until schema types (slice 4),** query results are `List<any>`, and every name in a `where` or `set` expression is `any`, since it may be a column.
+   - **`null` in an inferred type means `any`:** `var x = null`, `var xs = [null]` and `var r = Ok(null)` don't fix what can be stored later.
+   - **Equality (D13):** any two lists may be equal (both may be empty), and two Results may be if their `Ok` types or their `Err` types may be.
+   - **`and` / `or`** need bools on both sides, even where the right side would never run.
+   - **Messages** reuse the runtime's wording for the same mistake, with types in place of values: `assignment to 'x' expects int, got string`, `'+' is not defined for string and int`, `condition must be a bool, got int`, `'==' between int and string is always false`.
+   - **Tests:** besides unit tests, `tests/typeck_corpus/` holds programs written from this spec alone: valid ones must check clean and run, invalid ones must be rejected on exactly their marked lines.
 4. **Schema types (D7):** column types and nullability from SQLite, plus `select` result types, `insert`/`update` value checks, and the `foxy import` INTEGER/REAL change. **This finishes Milestone 2.**
 5. **Null narrowing (D6)** in `if`, `while`, `and`, and `where`.
 6. **Scoping (D10)**, with use-before-declare reporting.

@@ -1,0 +1,25 @@
+// Record-typed parameters (D8): the argument needs every field with a fitting type; extra fields are fine.
+
+fn label(p: { name: string, age: int }) -> string {
+    return p.name
+}
+
+fn names(rows: List<{ name: string }>) -> int {
+    var n = 0
+    for r in rows {
+        n = n + 1
+    }
+    return n
+}
+
+var ann = { name: "Ann", age: 40, city: "Olympia" }
+var bo = { name: "Bo" }
+var cy = { name: "Cy", age: "unknown" }
+print(label(ann), names([ann, bo]), names([{ name: "x", extra: 1 }]))
+
+print(label(bo)) // error: 'p'
+print(label(cy)) // error: 'p'
+print(label({ nme: "Di", age: 3 })) // error: 'p'
+print(label("Ed")) // error: 'p'
+print(names([{ title: "no name" }])) // error: 'rows'
+print(names([1, 2])) // error: 'rows'

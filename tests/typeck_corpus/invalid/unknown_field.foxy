@@ -1,0 +1,29 @@
+// D8: reading a field that a known record type does not have is an error, wherever the record type came from.
+
+fn owner_name(acct: { owner: string, balance: float }) -> string {
+    return acct.ownr // error: 'ownr'
+}
+
+fn uses_declared_only(p: { name: string }) -> any {
+    return p.age // error: 'age'
+}
+
+fn ok_any(row: any) -> any {
+    return row.whatever
+}
+
+var acct = { owner: "Ann", balance: 10.5 }
+var order = { id: 1, customer: { name: "Bo", email: "bo@example.com" } }
+var lines = [{ sku: "A1", price: 2.5 }, { sku: "B2", price: 4.0 }]
+
+print(acct.balance, order.customer.email, lines[0].price, ok_any({ whatever: 1 }))
+
+print(acct.blance) // error: 'blance'
+var mail = order.customer.emial // error: 'emial'
+var cost = lines[1].prce // error: 'prce'
+for line in lines {
+    print(line.sku, line.qty) // error: 'qty'
+}
+var typed: { owner: string } = acct
+print(typed.balance) // error: 'balance'
+var ok_wide = acct.owner

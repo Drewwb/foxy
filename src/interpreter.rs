@@ -64,6 +64,7 @@ impl FunctionDef {
             params,
             return_type,
             body,
+            ..
         } = stmt
         else {
             return None;
@@ -227,6 +228,7 @@ impl Interpreter {
                 name,
                 type_expr,
                 value,
+                ..
             } => {
                 let mut v = self.eval_expr(value, scopes)?;
                 // A declaration is a boundary too: `var total: float = 0`
@@ -240,7 +242,7 @@ impl Interpreter {
                     .declare(name.clone(), v, type_expr.clone());
                 Ok(())
             }
-            Stmt::Assign { name, value } => {
+            Stmt::Assign { name, value, .. } => {
                 let v = self.eval_expr(value, scopes)?;
                 let Some(scope) = scopes
                     .iter_mut()
@@ -271,6 +273,7 @@ impl Interpreter {
                 condition,
                 then_branch,
                 else_branch,
+                ..
             } => {
                 let cond = self.eval_bool(condition, scopes)?;
                 if cond {
@@ -281,7 +284,9 @@ impl Interpreter {
                     Ok(())
                 }
             }
-            Stmt::While { condition, body } => {
+            Stmt::While {
+                condition, body, ..
+            } => {
                 while self.eval_bool(condition, scopes)? {
                     self.exec_block(body, scopes)?;
                 }
@@ -291,6 +296,7 @@ impl Interpreter {
                 var_name,
                 iterable,
                 body,
+                ..
             } => {
                 let items = match self.eval_expr(iterable, scopes)? {
                     Value::List(items) => items,
@@ -308,8 +314,8 @@ impl Interpreter {
                 }
                 Ok(())
             }
-            Stmt::Return(expr) => {
-                let v = match expr {
+            Stmt::Return { value, .. } => {
+                let v = match value {
                     Some(e) => self.eval_expr(e, scopes)?,
                     None => Value::Null,
                 };
@@ -343,7 +349,7 @@ impl Interpreter {
                 self.db = Some(conn);
                 Ok(())
             }
-            Stmt::ExprStmt(expr) => {
+            Stmt::ExprStmt { expr, .. } => {
                 self.eval_expr(expr, scopes)?;
                 Ok(())
             }
@@ -1583,6 +1589,19 @@ var result = read_file("{path_str}")?"#
             eval_result("var result: Result<null, string> = Ok(null)"),
             Value::Result(Ok(Box::new(Value::Null)))
         );
+    }
+
+    #[test]
+    fn nested_ints_become_floats_so_division_is_float_division() {
+        // The checker types `w` as float, so the runtime must agree (D5).
+        let src = "fn ratio() -> Result<float, string> {\n    return Ok(4)\n}\nvar w = ratio()?\nvar result = w / 8";
+        assert_eq!(eval_result(src), Value::Float(0.5));
+        assert_eq!(
+            eval_result("var xs: List<float> = [4]\nvar result = xs[0] / 8"),
+            Value::Float(0.5)
+        );
+        let src = "fn half(r: { a: float }) -> float {\n    return r.a / 2\n}\nvar result = half({ a: 3, b: 1 })";
+        assert_eq!(eval_result(src), Value::Float(1.5));
     }
 
     #[test]

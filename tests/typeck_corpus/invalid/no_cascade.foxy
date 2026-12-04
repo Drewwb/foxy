@@ -1,0 +1,21 @@
+// Every independent error is reported, in order; an erroring expression has type `any`, so it causes no follow-on errors.
+
+fn double(n: int) -> int {
+    return n * 2
+}
+
+var bad = "a" + 1 // error: string and int
+bad = true
+bad = [1, 2]
+print(double(bad))
+
+var worse = double("x") // error: 'n'
+
+var a = 1
+a = "first" // error: 'a'
+a = "second" // error: 'a'
+var flag = 1 < "2" // error: int and string
+if flag {
+    print("flag is any")
+}
+var chained = double(1) + "x" + true // error: '+'

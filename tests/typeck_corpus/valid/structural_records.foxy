@@ -1,0 +1,66 @@
+// Records are structural (D8): values with extra fields fit narrower record types, in params, vars and lists.
+
+fn display_name(p: { name: string }) -> string {
+    return p.name
+}
+
+fn describe_person(p: { name: string, age: int }) -> string {
+    if p.age >= 18 {
+        return p.name + " (adult)"
+    }
+    return p.name + " (minor)"
+}
+
+fn names(people: List<{ name: string }>) -> string {
+    var out = ""
+    for p in people {
+        out = out + p.name + ";"
+    }
+    return out
+}
+
+fn city_of(order: { customer: { address: { city: string } } }) -> string {
+    return order.customer.address.city
+}
+
+fn make_point(x: int, y: int) -> { x: int, y: int } {
+    return { x: x, y: y, label: "made" }
+}
+
+fn weight(item: { qty: int, unit_weight: float }) -> float {
+    return item.qty * item.unit_weight
+}
+
+var ann = { name: "Ann", age: 40, city: "Olympia", vip: true }
+var kid = { age: 9, name: "Kit" }
+print(display_name(ann), display_name(kid))
+print(describe_person(ann), describe_person(kid))
+
+// a list of records that all share a shape, with extra fields
+var crew = [{ name: "Bo", role: "cook" }, { name: "Cy", role: "pilot" }]
+print(names(crew))
+
+// a list of records with different shapes is List<any>, which also fits
+var odd_crew = [{ name: "Di", age: 30 }, { name: "Ed" }]
+print(names(odd_crew))
+
+// nested records with extra fields at every level
+var order = { id: 7, customer: { name: "Fay", address: { city: "Tacoma", zip: "98402" } }, total: 12.5 }
+print(city_of(order), order.customer.address.zip, order.total)
+
+// returning a record with an extra field from a function typed with fewer fields
+var p = make_point(2, 3)
+print("point", p.x + p.y)
+
+// an annotated record var holding a wider record, then reassigned
+var who: { name: string } = ann
+who = { name: "Gus", shoe_size: 44 }
+print(display_name(who))
+
+// int field where the type says float (D5 inside a record)
+print("weight", weight({ qty: 3, unit_weight: 2 }), weight({ qty: 2, unit_weight: 0.5, sku: "A1" }))
+
+// an inferred record var reassigned with a record that has extra fields
+var item = { sku: "B2", qty: 1 }
+item = { sku: "B3", qty: 4, note: "restock" }
+print(item.sku, item.qty)

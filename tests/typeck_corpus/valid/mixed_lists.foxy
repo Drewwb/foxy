@@ -1,0 +1,73 @@
+// Mixed list literals (D9): [1, "a"] is List<any>, [1, 2.5] is List<float>, [1, null] is List<int?>.
+
+fn total(values: List<float>) -> float {
+    var sum = 0.0
+    for v in values {
+        sum = sum + v
+    }
+    return sum
+}
+
+fn count_present(values: List<int?>) -> int {
+    var n = 0
+    for v in values {
+        if v != null {
+            n = n + 1
+        }
+    }
+    return n
+}
+
+fn sum_present(values: List<int?>) -> int {
+    var sum = 0
+    for v in values {
+        if v != null {
+            sum = sum + v
+        }
+    }
+    return sum
+}
+
+// anything goes in List<any>
+var bag = [1, "a", true, null, 2.5, [1], { k: 1 }]
+for item in bag {
+    print("bag item:", item)
+}
+bag = [false]
+bag = ["only strings now"]
+var picked = bag[0]
+picked = 99
+print("picked", picked)
+
+// ints and floats make List<float>
+var readings = [1, 2.5, 3]
+print("total readings:", total(readings))
+readings = [4, 5]
+readings = [0.5]
+var one_reading: float = readings[0]
+print("one reading:", one_reading)
+
+// a null mixed in makes List<int?>
+var gaps = [1, null, 3, null]
+print("present:", count_present(gaps), "sum:", sum_present(gaps))
+gaps = [null, 7]
+gaps = [8, 9]
+print("present now:", count_present(gaps))
+
+// a list of lists and a list of mixed lists
+var grid = [[1, 2], [3, 4]]
+for row in grid {
+    print("row total:", total(row))
+}
+var ragged = [[1, 2], ["x"]]
+for row in ragged {
+    print("ragged row:", row)
+}
+
+// strings with a null
+var names = ["Ann", null, "Bo"]
+for name in names {
+    if name != null {
+        print("hello " + name)
+    }
+}

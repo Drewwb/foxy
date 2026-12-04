@@ -1,0 +1,51 @@
+// D11: inside a function returning Result<_, F>, the error type E of each `?` operand must fit F.
+
+fn code_lookup(id: int) -> Result<int, int> {
+    if id < 0 {
+        return Err(404)
+    }
+    return Ok(id)
+}
+
+fn text_lookup(id: int) -> Result<string, string> {
+    return Ok("x")
+}
+
+fn ok_same(id: int) -> Result<string, string> {
+    var t = text_lookup(id)?
+    return Ok(t)
+}
+
+fn ok_nullable_err(id: int) -> Result<int, string?> {
+    var t = text_lookup(id)?
+    return Ok(1)
+}
+
+fn ok_any_err(id: int) -> Result<int, any> {
+    var c = code_lookup(id)?
+    var t = text_lookup(id)?
+    return Ok(c)
+}
+
+fn ok_widen_err(id: int) -> Result<int, float> {
+    var c = code_lookup(id)?
+    return Ok(c)
+}
+
+fn mixed(id: int) -> Result<string, string> {
+    var code = code_lookup(id)? // error
+    return Ok("code")
+}
+
+fn reads(path: string) -> Result<string, int> {
+    var text = read_file(path)? // error
+    return Ok(text)
+}
+
+fn narrow_err(id: int) -> Result<int, int> {
+    var c = code_lookup(id)?
+    var t = text_lookup(id)? // error
+    return Ok(c)
+}
+
+print(ok_same(1), ok_nullable_err(1), ok_any_err(1), ok_widen_err(1))

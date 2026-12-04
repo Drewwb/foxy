@@ -1,0 +1,33 @@
+// Every function body is checked using its parameter types, even functions that are never called.
+
+fn never_called(n: int, s: string, flag: bool, xs: List<string>) -> string {
+    var a = n + 1
+    var b = s + "x"
+    var c = n + s // error: int and string
+    if s { // error: string
+        return s
+    }
+    while n { // error: int
+        n = n - 1
+    }
+    for ch in s { // error: string
+        print(ch)
+    }
+    var d = xs[0] - 1 // error: string and int
+    var e = flag < true // error: bool
+    var f = -s // error: string
+    n = "five" // error: 'n'
+    return b
+}
+
+fn uses_any(x: any, y: any) -> any {
+    var a = x + y
+    var b = x < y
+    if x {
+        return x[0]
+    }
+    for item in y {
+        print(item.anything)
+    }
+    return x.field
+}

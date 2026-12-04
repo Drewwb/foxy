@@ -1,0 +1,79 @@
+// Nullable values used inside `!= null` / `== null ... else` tests, and `null` compared with anything.
+
+fn greet(name: string?) -> string {
+    if name != null {
+        return "Hello, " + name
+    }
+    return "Hello, stranger"
+}
+
+fn shout(text: string) -> string {
+    return text + "!"
+}
+
+fn loud_greeting(name: string?) -> string {
+    if name == null {
+        return shout("nobody")
+    } else {
+        return shout(name)
+    }
+}
+
+fn add_bonus(base: int, bonus: int?) -> int {
+    if bonus != null {
+        return base + bonus
+    }
+    return base
+}
+
+fn bigger(a: float?, b: float) -> bool {
+    if a != null {
+        return a > b
+    }
+    return false
+}
+
+fn find(names: List<string>, wanted: string) -> int? {
+    var i = 0
+    for n in names {
+        if n == wanted {
+            return i
+        }
+        i = i + 1
+    }
+    return null
+}
+
+print(greet("Ann"), greet(null))
+print(loud_greeting("Bo"), loud_greeting(null))
+print(add_bonus(10, 5), add_bonus(10, null))
+print(bigger(3, 2.5), bigger(null, 1))
+
+// a nullable var that starts null and later holds a value
+var best: string? = null
+for candidate in ["pear", "apple", "fig"] {
+    if best == null {
+        best = candidate
+    } else if candidate < best {
+        best = candidate
+    }
+}
+if best != null {
+    print("first alphabetically: " + best)
+}
+best = null
+
+// a nullable result from a function, tested before use
+var where_fig = find(["pear", "apple", "fig"], "fig")
+if where_fig != null {
+    print("fig is at", where_fig, "next is", where_fig + 1)
+}
+var missing = find(["pear"], "kiwi")
+if missing == null {
+    print("kiwi not found")
+}
+
+// equality with null is allowed against any type
+var count = 3
+var label = "x"
+print(count == null, label != null, null == null, [1] == null, { a: 1 } != null)

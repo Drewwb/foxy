@@ -337,6 +337,7 @@ impl Interpreter {
             },
             Expr::Ok(inner) => Ok(Value::Result(Ok(Box::new(self.eval_expr(inner, scopes)?)))),
             Expr::Err(inner) => Ok(Value::Result(Err(Box::new(self.eval_expr(inner, scopes)?)))),
+            Expr::Describe { name, .. } => self.eval_describe(name, scopes),
             Expr::Select {
                 columns,
                 table,
@@ -535,6 +536,75 @@ impl Interpreter {
             }
         }
         tx.commit().map_err(fail)
+    }
+
+    /// `describe name`: one record per column with its `column` name, `type`,
+    /// and number of `nulls`. Like `from`, a variable holding a list of
+    /// records wins over a table. For a table, `type` is the declared SQLite
+    /// type ("any" if none); for a list, it's the Foxy types seen, joined
+    /// with `|` ("null" if every value is null).
+    fn eval_describe(&self, name: &str, scopes: &ScopeStack) -> SigResult<Value> {
+        let cursor = scopes
+            .iter()
+            .rev()
+            .find_map(|scope| scope.get(name))
+            .cloned();
+        let (columns, rows, declared) = match cursor {
+            Some(value) => {
+                let (columns, rows) = rows_from_records(name, value)?;
+                (columns, rows, None)
+            }
+            None => {
+                let data = self.fetch_table(name, false)?;
+                let types = self.declared_types(name)?;
+                (data.columns, data.rows, Some(types))
+            }
+        };
+
+        let mut out = Vec::with_capacity(columns.len());
+        for (i, column) in columns.iter().enumerate() {
+            let nulls = rows.iter().filter(|row| row[i] == Value::Null).count();
+            let type_text = match &declared {
+                Some(types) => match types.get(i).map(String::as_str) {
+                    Some("") | None => "any".to_string(),
+                    Some(t) => t.to_string(),
+                },
+                None => {
+                    let mut seen: Vec<&str> = Vec::new();
+                    for row in &rows {
+                        let t = row[i].type_name();
+                        if row[i] != Value::Null && !seen.contains(&t) {
+                            seen.push(t);
+                        }
+                    }
+                    if seen.is_empty() {
+                        "null".to_string()
+                    } else {
+                        seen.join("|")
+                    }
+                }
+            };
+            out.push(Value::Record(vec![
+                ("column".into(), Value::Str(column.clone())),
+                ("type".into(), Value::Str(type_text)),
+                ("nulls".into(), Value::Int(nulls as i64)),
+            ]));
+        }
+        Ok(Value::List(out))
+    }
+
+    /// Declared SQLite types of a table's columns, in column order.
+    fn declared_types(&self, table: &str) -> SigResult<Vec<String>> {
+        let sql = format!("PRAGMA table_info({})", quote_ident(table));
+        let fail = |e: rusqlite::Error| table_error(table, e);
+        let db = self.db()?;
+        let mut stmt = db.prepare(&sql).map_err(fail)?;
+        let types = stmt
+            .query_map([], |r| r.get::<_, String>(2))
+            .map_err(fail)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(fail)?;
+        Ok(types)
     }
 
     /// Evaluates a `select`: reads the source, keeps the rows where the
@@ -1560,5 +1630,57 @@ var result = rows[0].name"#
         assert!(err.contains("must be an int"), "{err}");
         let err = run("var n = 5\nvar x = n[0]").unwrap_err();
         assert!(err.contains("only lists can be indexed"), "{err}");
+    }
+
+    #[test]
+    fn describe_a_table_lists_columns_types_and_nulls() {
+        let (path, db) = temp_db("describe_table");
+        let src = format!(
+            r#"open "{db}"
+var result = describe customers"#
+        );
+        let row = |c: &str, t: &str, n: i64| {
+            Value::Record(vec![
+                ("column".into(), Value::Str(c.into())),
+                ("type".into(), Value::Str(t.into())),
+                ("nulls".into(), Value::Int(n)),
+            ])
+        };
+        assert_eq!(
+            eval_result(&src),
+            Value::List(vec![
+                row("name", "TEXT", 0),
+                row("age", "INTEGER", 0),
+                row("balance", "REAL", 0),
+                row("note", "TEXT", 1),
+            ])
+        );
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn describe_a_list_reports_the_types_it_sees() {
+        let src = r#"var people = [{ name: "Ann", age: 34 }, { name: "Bo", age: 1.5 }, { name: "Cy" }]
+var d = describe people
+var result = select type, nulls from d where column == "age""#;
+        assert_eq!(
+            eval_result(src),
+            Value::List(vec![Value::Record(vec![
+                ("type".into(), Value::Str("int|float".into())),
+                ("nulls".into(), Value::Int(1)),
+            ])])
+        );
+    }
+
+    #[test]
+    fn describe_an_unknown_table_is_an_error() {
+        let (path, db) = temp_db("describe_bad");
+        let err = run(&format!(
+            r#"open "{db}"
+var d = describe custmers"#
+        ))
+        .unwrap_err();
+        assert!(err.contains("unknown table 'custmers'"), "{err}");
+        let _ = std::fs::remove_file(&path);
     }
 }

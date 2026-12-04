@@ -120,6 +120,8 @@ select_expr     ::= "select" IDENT ("," IDENT)* "from" IDENT ("where" expr)?
 
 **Check-time name errors (Drew, Dec 2026):** `foxy run` checks before running, and `foxy check` checks without running. The checker reads the schema of the database named by the most recent `open "path"` above each query (opened read-only) and reports, with line numbers: unknown tables; unknown selected columns, `insert` record-literal fields, and `set` columns; and names in `where`/`set` that are neither a column nor declared anywhere in the script (variable, parameter, loop variable, function). It is conservative so it never rejects a correct script: no `open` or an unreadable database means no check, and a `from` name that is also a variable is treated as a cursor and skipped. Scoping is ignored (a name declared anywhere counts). Column types are not checked yet.
 
+**`describe` (Drew, Dec 2026):** `describe name` is an expression (grammar: `primary ::= ... | "describe" IDENT`) returning one record per column: `column`, `type`, `nulls`. Like `from`, a variable holding a list of records wins over a table. For a table, `type` is the declared SQLite type (`any` if none); for a list, it's the Foxy types seen, joined with `|` (`null` if every value is null). Because it returns rows, it prints as a grid in the REPL and can itself be queried.
+
 ## Functions, `Result`, and `?`
 
 - `Result<T, E>` is a built-in two-parameter type, not user-defined generics.

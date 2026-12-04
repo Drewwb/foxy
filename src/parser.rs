@@ -511,6 +511,12 @@ impl Parser {
             Token::LBracket => self.parse_list_lit(),
             Token::LBrace => self.parse_record_lit(),
             Token::Select => self.parse_select(),
+            Token::Describe => {
+                let line = self.line();
+                self.advance();
+                let name = self.expect_ident()?;
+                Ok(Expr::Describe { name, line })
+            }
             Token::Ok => {
                 self.advance();
                 self.expect(Token::LParen)?;
@@ -1029,6 +1035,17 @@ mod tests {
             }
         ));
         assert!(matches!(&stmts[2], Stmt::Delete { line: 4, .. }));
+    }
+
+    #[test]
+    fn parses_describe() {
+        assert_eq!(
+            parse("describe customers"),
+            vec![Stmt::ExprStmt(Expr::Describe {
+                name: "customers".into(),
+                line: 0
+            })]
+        );
     }
 
     #[test]

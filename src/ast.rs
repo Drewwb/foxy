@@ -113,6 +113,12 @@ pub enum Expr {
         /// Source line, for check-time errors (0 if unknown).
         line: usize,
     },
+    /// `describe name` -- the columns of a table or a list of records, as
+    /// records with `column`, `type`, and `nulls`.
+    Describe {
+        name: String,
+        line: usize,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

@@ -22,6 +22,7 @@ pub enum Token {
     Insert,
     Update,
     Delete,
+    Describe,
     True,
     False,
     Null,
@@ -357,6 +358,7 @@ impl Lexer {
             "insert" => Token::Insert,
             "update" => Token::Update,
             "delete" => Token::Delete,
+            "describe" => Token::Describe,
             "true" => Token::True,
             "false" => Token::False,
             "null" => Token::Null,
@@ -449,7 +451,7 @@ mod tests {
     #[test]
     fn lexes_control_flow_keywords() {
         assert_eq!(
-            lex("if else while for in import open insert update delete"),
+            lex("if else while for in import open insert update delete describe"),
             vec![
                 Token::If,
                 Token::Else,
@@ -461,6 +463,7 @@ mod tests {
                 Token::Insert,
                 Token::Update,
                 Token::Delete,
+                Token::Describe,
                 Token::Eof,
             ]
         );

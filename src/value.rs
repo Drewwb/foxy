@@ -11,6 +11,22 @@ pub enum Value {
     Result(Result<Box<Value>, Box<Value>>),
 }
 
+impl Value {
+    /// The Foxy type name of this value, as written in type annotations.
+    pub fn type_name(&self) -> &'static str {
+        match self {
+            Value::Int(_) => "int",
+            Value::Float(_) => "float",
+            Value::Str(_) => "string",
+            Value::Bool(_) => "bool",
+            Value::Null => "null",
+            Value::List(_) => "list",
+            Value::Record(_) => "record",
+            Value::Result(_) => "Result",
+        }
+    }
+}
+
 impl std::fmt::Display for Value {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {

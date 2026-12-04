@@ -141,6 +141,9 @@ impl Checker {
     /// Walks an expression looking for `select`s to check.
     fn expr(&mut self, expr: &Expr) {
         for_each_child(expr, &mut |child| self.expr(child));
+        if let Expr::Describe { name, line } = expr {
+            self.describe(name, *line);
+        }
         if let Expr::Select {
             columns,
             table,
@@ -159,6 +162,13 @@ impl Checker {
                     self.names_in(w, table, &table_columns, "where", *line);
                 }
             }
+        }
+    }
+
+    /// `describe name`: a name that isn't a variable must be a table.
+    fn describe(&mut self, name: &str, line: usize) {
+        if !self.declared.contains(name) {
+            self.table(name, line);
         }
     }
 
@@ -316,7 +326,8 @@ fn for_each_child(expr: &Expr, f: &mut dyn FnMut(&Expr)) {
                 f(w);
             }
         }
-        Expr::Int(_)
+        Expr::Describe { .. }
+        | Expr::Int(_)
         | Expr::Float(_)
         | Expr::Str(_)
         | Expr::Bool(_)
@@ -464,6 +475,21 @@ var people = [{{ anything: 1 }}]
 var a = select anything from people"#
         );
         assert_eq!(check(&src), vec![]);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn describe_of_an_unknown_table_is_reported() {
+        let (path, db) = temp_db("describe");
+        let src = format!(
+            r#"open "{db}"
+var d = describe custmers
+var people = [{{ a: 1 }}]
+var e = describe people"#
+        );
+        let errors = check(&src);
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert!(errors[0].message.starts_with("unknown table 'custmers'"));
         let _ = std::fs::remove_file(&path);
     }
 

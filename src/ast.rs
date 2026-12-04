@@ -37,17 +37,21 @@ pub enum Stmt {
     Insert {
         table: String,
         record: Expr,
+        /// Source line, for check-time errors (0 if unknown).
+        line: usize,
     },
     /// `update TABLE set col = expr, ... where expr`. `where` is required.
     Update {
         table: String,
         assignments: Vec<(String, Expr)>,
         where_clause: Expr,
+        line: usize,
     },
     /// `delete from TABLE where expr`. `where` is required.
     Delete {
         table: String,
         where_clause: Expr,
+        line: usize,
     },
     ExprStmt(Expr),
 }
@@ -106,6 +110,8 @@ pub enum Expr {
         columns: Vec<String>,
         table: String,
         where_clause: Option<Box<Expr>>,
+        /// Source line, for check-time errors (0 if unknown).
+        line: usize,
     },
 }
 

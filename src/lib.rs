@@ -1,4 +1,5 @@
 pub mod ast;
+pub mod check;
 pub mod grid;
 pub mod import;
 pub mod interpreter;

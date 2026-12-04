@@ -15,6 +15,7 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Some("run") => cmd_run(&args[1..]),
+        Some("check") => cmd_check(&args[1..]),
         Some("import") => cmd_import(&args[1..]),
         Some("fmt") => cmd_fmt(&args[1..]),
         Some("lex") => cmd_lex(&args[1..]),
@@ -60,35 +61,72 @@ fn cmd_import(args: &[String]) -> ExitCode {
     }
 }
 
+/// Reads, lexes, and parses a script, with source lines recorded so the
+/// checker can point at queries. Errors are already printed.
+fn load_program(path: &str) -> Option<Vec<foxy::ast::Stmt>> {
+    let source = match std::fs::read_to_string(path) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("foxy: failed to read {path}: {e}");
+            return None;
+        }
+    };
+    let (tokens, lines) = match Lexer::new(&source).tokenize_with_lines() {
+        Ok(t) => t,
+        Err(e) => {
+            eprintln!("foxy: lex error: {e}");
+            return None;
+        }
+    };
+    match Parser::with_lines(tokens, lines).parse_program() {
+        Ok(program) => Some(program),
+        Err(e) => {
+            eprintln!("foxy: parse error: {e}");
+            None
+        }
+    }
+}
+
+/// Checks table and column names against the database the script opens.
+/// Prints each problem as `path:line: message`; true if there were none.
+fn check_names(path: &str, program: &[foxy::ast::Stmt]) -> bool {
+    let errors = foxy::check::check_program(program);
+    for e in &errors {
+        eprintln!("{path}:{}: {}", e.line, e.message);
+    }
+    errors.is_empty()
+}
+
+fn cmd_check(paths: &[String]) -> ExitCode {
+    let Some(path) = paths.first() else {
+        eprintln!("usage: foxy check <path>");
+        return ExitCode::FAILURE;
+    };
+    let Some(program) = load_program(path) else {
+        return ExitCode::FAILURE;
+    };
+    if check_names(path, &program) {
+        println!("{path}: ok");
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
 fn cmd_run(paths: &[String]) -> ExitCode {
     let Some(path) = paths.first() else {
         eprintln!("usage: foxy run <path>");
         return ExitCode::FAILURE;
     };
-
-    let source = match std::fs::read_to_string(path) {
-        Ok(s) => s,
-        Err(e) => {
-            eprintln!("foxy: failed to read {path}: {e}");
-            return ExitCode::FAILURE;
-        }
+    let Some(program) = load_program(path) else {
+        return ExitCode::FAILURE;
     };
-
-    let tokens = match Lexer::new(&source).tokenize() {
-        Ok(tokens) => tokens,
-        Err(e) => {
-            eprintln!("foxy: lex error: {e}");
-            return ExitCode::FAILURE;
-        }
-    };
-
-    let program = match Parser::new(tokens).parse_program() {
-        Ok(program) => program,
-        Err(e) => {
-            eprintln!("foxy: parse error: {e}");
-            return ExitCode::FAILURE;
-        }
-    };
+    // Check first, so a typo'd table or column fails before anything runs
+    // (and before any write happens).
+    if !check_names(path, &program) {
+        eprintln!("nothing was run");
+        return ExitCode::FAILURE;
+    }
 
     match Interpreter::new().run_program(&program) {
         Ok(()) => ExitCode::SUCCESS,
@@ -190,7 +228,8 @@ fn print_usage() {
          \n\
          COMMANDS:\n\
          \x20   repl             Start the REPL (same as no arguments)\n\
-         \x20   run <path>       Run a Foxy script\n\
+         \x20   run <path>       Check, then run a Foxy script\n\
+         \x20   check <path>     Check table and column names without running\n\
          \x20   import <table.dbf> <database.db> [--encoding cp850]\n\
          \x20                    Copy a FoxPro/dBASE table into a SQLite database\n\
          \x20   fmt [path...]    Format Foxy source files (placeholder — not yet implemented)"

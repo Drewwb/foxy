@@ -3,6 +3,8 @@ use crate::lexer::Token;
 
 pub struct Parser {
     tokens: Vec<Token>,
+    /// Source line of each token (all 0 when built with `new`).
+    lines: Vec<usize>,
     pos: usize,
 }
 
@@ -10,7 +12,27 @@ pub type ParseResult<T> = Result<T, String>;
 
 impl Parser {
     pub fn new(tokens: Vec<Token>) -> Self {
-        Parser { tokens, pos: 0 }
+        let lines = vec![0; tokens.len()];
+        Parser {
+            tokens,
+            lines,
+            pos: 0,
+        }
+    }
+
+    /// A parser that records source lines on queries and writes, from
+    /// `Lexer::tokenize_with_lines`.
+    pub fn with_lines(tokens: Vec<Token>, lines: Vec<usize>) -> Self {
+        Parser {
+            tokens,
+            lines,
+            pos: 0,
+        }
+    }
+
+    /// Source line of the current token, or 0 if lines weren't given.
+    fn line(&self) -> usize {
+        self.lines.get(self.pos).copied().unwrap_or(0)
     }
 
     pub fn parse_program(&mut self) -> ParseResult<Vec<Stmt>> {
@@ -212,16 +234,22 @@ impl Parser {
     /// `insert into TABLE expr`. `into` is a contextual word, not a keyword,
     /// so it stays usable as an ordinary name elsewhere.
     fn parse_insert(&mut self) -> ParseResult<Stmt> {
+        let line = self.line();
         self.expect(Token::Insert)?;
         self.expect_word("into")?;
         let table = self.expect_ident()?;
         let record = self.parse_expr()?;
-        Ok(Stmt::Insert { table, record })
+        Ok(Stmt::Insert {
+            table,
+            record,
+            line,
+        })
     }
 
     /// `update TABLE set col = expr ("," col = expr)* where expr`. `set` is
     /// contextual, like `into`.
     fn parse_update(&mut self) -> ParseResult<Stmt> {
+        let line = self.line();
         self.expect(Token::Update)?;
         let table = self.expect_ident()?;
         self.expect_word("set")?;
@@ -241,11 +269,13 @@ impl Parser {
             table,
             assignments,
             where_clause,
+            line,
         })
     }
 
     /// `delete from TABLE where expr`.
     fn parse_delete(&mut self) -> ParseResult<Stmt> {
+        let line = self.line();
         self.expect(Token::Delete)?;
         self.expect(Token::From)?;
         let table = self.expect_ident()?;
@@ -253,6 +283,7 @@ impl Parser {
         Ok(Stmt::Delete {
             table,
             where_clause,
+            line,
         })
     }
 
@@ -534,6 +565,7 @@ impl Parser {
     }
 
     fn parse_select(&mut self) -> ParseResult<Expr> {
+        let line = self.line();
         self.expect(Token::Select)?;
         let mut columns = vec![self.expect_ident()?];
         while self.check(&Token::Comma) {
@@ -552,6 +584,7 @@ impl Parser {
             columns,
             table,
             where_clause,
+            line,
         })
     }
 
@@ -984,6 +1017,21 @@ mod tests {
     }
 
     #[test]
+    fn with_lines_records_where_queries_and_writes_start() {
+        let src = "var a = 1\n\nvar r = select name from t\ndelete from t where true";
+        let (tokens, lines) = Lexer::new(src).tokenize_with_lines().unwrap();
+        let stmts = Parser::with_lines(tokens, lines).parse_program().unwrap();
+        assert!(matches!(
+            &stmts[1],
+            Stmt::VarDecl {
+                value: Expr::Select { line: 3, .. },
+                ..
+            }
+        ));
+        assert!(matches!(&stmts[2], Stmt::Delete { line: 4, .. }));
+    }
+
+    #[test]
     fn parses_insert_update_delete() {
         let stmts = parse(
             "insert into customers { name: \"Fay\" }\n\
@@ -991,7 +1039,7 @@ mod tests {
              delete from customers where age < 18",
         );
         assert!(
-            matches!(&stmts[0], Stmt::Insert { table, record: Expr::Record(_) } if table == "customers")
+            matches!(&stmts[0], Stmt::Insert { table, record: Expr::Record(_), .. } if table == "customers")
         );
         match &stmts[1] {
             Stmt::Update {
@@ -1039,6 +1087,7 @@ mod tests {
                     columns: vec!["name".into()],
                     table: "customers".into(),
                     where_clause: None,
+                    line: 0,
                 },
             }]
         );
@@ -1055,6 +1104,7 @@ mod tests {
                         left: Box::new(Expr::Ident("age".into())),
                         right: Box::new(Expr::Int(18)),
                     })),
+                    line: 0,
                 },
             }]
         );

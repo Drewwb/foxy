@@ -118,6 +118,8 @@ select_expr     ::= "select" IDENT ("," IDENT)* "from" IDENT ("where" expr)?
 
 **DBF import (Drew, Nov 2026):** `foxy import <table.dbf> <database.db> [--encoding cp850]` is a command, not language syntax. It creates the database if needed and refuses to touch an existing table. Table and column names are lowercased and made into valid Foxy identifiers (other characters → `_`, leading digit → `_` prefix, keyword → `_` suffix, checked with Foxy's own lexer). Deleted records are skipped. Character/memo → text (blank → empty string); numeric → SQLite NUMERIC so whole numbers read back as `int`; float/double/currency → real; logical → 1/0; date → `YYYY-MM-DD`, datetime → `YYYY-MM-DD HH:MM:SS` (no date type yet); blank numbers, dates, and logicals → `null`. Text uses the code page recorded in the file unless `--encoding` overrides it; unknown encodings are rejected.
 
+**Check-time name errors (Drew, Dec 2026):** `foxy run` checks before running, and `foxy check` checks without running. The checker reads the schema of the database named by the most recent `open "path"` above each query (opened read-only) and reports, with line numbers: unknown tables; unknown selected columns, `insert` record-literal fields, and `set` columns; and names in `where`/`set` that are neither a column nor declared anywhere in the script (variable, parameter, loop variable, function). It is conservative so it never rejects a correct script: no `open` or an unreadable database means no check, and a `from` name that is also a variable is treated as a cursor and skipped. Scoping is ignored (a name declared anywhere counts). Column types are not checked yet.
+
 ## Functions, `Result`, and `?`
 
 - `Result<T, E>` is a built-in two-parameter type, not user-defined generics.

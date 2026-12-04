@@ -78,6 +78,8 @@ pub struct Lexer {
     pos: usize,
     line: usize,
     col: usize,
+    /// Line where the token being lexed started.
+    tok_line: usize,
 }
 
 type LexResult<T> = Result<T, LexError>;
@@ -89,6 +91,7 @@ impl Lexer {
             pos: 0,
             line: 1,
             col: 1,
+            tok_line: 1,
         }
     }
 
@@ -103,6 +106,23 @@ impl Lexer {
             }
         }
         Ok(tokens)
+    }
+
+    /// Like `tokenize`, plus the line each token starts on, so the parser
+    /// can tell the checker where a query is.
+    pub fn tokenize_with_lines(mut self) -> LexResult<(Vec<Token>, Vec<usize>)> {
+        let mut tokens = Vec::new();
+        let mut lines = Vec::new();
+        loop {
+            let tok = self.next_token()?;
+            let done = tok == Token::Eof;
+            tokens.push(tok);
+            lines.push(self.tok_line);
+            if done {
+                break;
+            }
+        }
+        Ok((tokens, lines))
     }
 
     fn peek(&self) -> Option<char> {
@@ -137,6 +157,7 @@ impl Lexer {
 
     fn next_token(&mut self) -> LexResult<Token> {
         self.skip_insignificant()?;
+        self.tok_line = self.line;
 
         let start_line = self.line;
         let start_col = self.col;

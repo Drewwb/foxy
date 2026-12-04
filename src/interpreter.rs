@@ -208,15 +208,17 @@ impl Interpreter {
                 Err(Signal::Return(v))
             }
             Stmt::Import(_) => Ok(()), // module resolution is out of scope until Den (Milestone 4)
-            Stmt::Insert { table, record } => self.exec_insert(table, record, scopes),
+            Stmt::Insert { table, record, .. } => self.exec_insert(table, record, scopes),
             Stmt::Update {
                 table,
                 assignments,
                 where_clause,
+                ..
             } => self.exec_update(table, assignments, where_clause, scopes),
             Stmt::Delete {
                 table,
                 where_clause,
+                ..
             } => self.exec_delete(table, where_clause, scopes),
             Stmt::Open(path) => {
                 // No CREATE flag: opening a path that doesn't exist is an
@@ -339,6 +341,7 @@ impl Interpreter {
                 columns,
                 table,
                 where_clause,
+                ..
             } => self.eval_select(columns, table, where_clause.as_deref(), scopes),
         }
     }

@@ -1,6 +1,6 @@
 # Contributing to Foxy
 
-Foxy is very early (pre-alpha). The kernel (lexer, parser, tree-walking interpreter, REPL, formatter) works; there's no data engine yet. Expect churn.
+Foxy is very early (pre-alpha): the kernel, a SQLite-backed data engine, DBF import, and a browser grid work, but nothing is stable. Expect churn.
 
 ## Building
 
@@ -22,11 +22,13 @@ CI runs all of these; a red build won't be merged.
 
 ## Scope right now
 
-[Milestone 1](README.md#milestone-1--the-kernel-weeks-5-12) (the kernel) is done. Before
-Milestone 2 starts, the open [Milestone 0](README.md#milestone-0--foundations-weeks-1-4)
-design items need closing, mainly the typing spec. Please don't send PRs that reach ahead
-into the data engine (Milestone 2) or later milestones yet: syntax and semantics are still
-being decided, and getting locked in too early is expensive to undo.
+[Milestone 1](README.md#milestone-1--the-kernel-weeks-5-12) (the kernel) is done,
+Milestone 2 (the data engine) is done apart from column-type checking, and Milestone 3's
+`browse` grid works. The biggest open item is the typing spec from
+[Milestone 0](README.md#milestone-0--foundations-weeks-1-4): column-type checking and
+static types are blocked on it. Please don't send PRs that reach ahead into Den
+(Milestone 4) or later yet: syntax and semantics are still being decided, and getting
+locked in too early is expensive to undo.
 
 ## Syntax decisions
 
